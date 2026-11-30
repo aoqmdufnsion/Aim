@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>蓝球练枪工具 - 触屏与自定义键位版</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #12171f;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #f1f5f9;
+      touch-action: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    /* 准星 */
+    #crosshair {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 0;
+      height: 0;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 20;
+    }
+    .ch-dot {
+      position: absolute;
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: #4ade80;
+      transform: translate(-50%, -50%);
+    }
+    .ch-bar {
+      position: absolute;
+      background: #4ade80;
+      box-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
+    }
+
+    #hitmarker {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 20px;
+      height: 20px;
+      transform: translate(-50%, -50%) rotate(45deg);
+      pointer-events: none;
+      z-index: 21;
+      opacity: 0;
+      transition: opacity 0.1s ease-out;
+    }
+    #hitmarker::before,
+    #hitmarker::after {
+      content: "";
+      position: absolute;
+      background: #ff4d4f;
+    }
+    #hitmarker::before { width: 20px; height: 2px; top: 9px; left: 0; }
+    #hitmarker::after { width: 2px; height: 20px; left: 9px; top: 0; }
+
+    /* 顶部统计 */
+    #top-bar {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 16px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(8px);
+      padding: 8px 18px;
+      border-radius: 10px;
+      z-index: 25;
+      pointer-events: none;
+    }
+    .stat { text-align: center; min-width: 58px; }
+    .stat-k { font-size: 11px; color: #94a3b8; }
+    .stat-v { font-size: 17px; font-weight: 700; color: #38bdf8; font-variant-numeric: tabular-nums; }
+    .stat-v.ok { color: #4ade80; }
+
+    /* 右上角快捷按钮 */
+    #top-actions {
+      position: fixed;
+      top: 12px;
+      right: 14px;
+      display: flex;
+      gap: 8px;
+      z-index: 35;
+    }
+    .mini-btn {
+      background: rgba(30, 41, 59, 0.88);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mini-btn.active {
+      background: #0284c7;
+      border-color: #7dd3fc;
+    }
+
+    /* 弹药显示 */
+    #ammo-box {
+      position: fixed;
+      right: 18px;
+      bottom: 130px;
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 14px;
+      font-weight: 700;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    /* 可自定义键位元素 */
+    .hud-key {
+      position: fixed;
+      z-index: 24;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 13px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.52);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      backdrop-filter: blur(4px);
+      transition: background 0.08s, transform 0.08s;
+    }
+    .hud-key.pressed {
+      background: rgba(56, 189, 248, 0.55);
+      transform: scale(0.96);
+    }
+    .hud-key.fire-key {
+      background: rgba(239, 68, 68, 0.45);
+      border-color: rgba(248, 113, 113, 0.65);
+      font-size: 15px;
+    }
+    .hud-key.fire-key.pressed {
+      background: rgba(239, 68, 68, 0.82);
+    }
+
+    /* 摇杆 */
+    #joy-base {
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.45);
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      position: fixed;
+      z-index: 24;
+    }
+    #joy-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 44%;
+      height: 44%;
+      border-radius: 50%;
+      background: rgba(226, 232, 240, 0.72);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    /* 键位编辑模式样式 */
+    body.edit-layout .hud-key,
+    body.edit-layout #joy-base {
+      outline: 2px dashed #facc15;
+      cursor: grab;
+    }
+    body.edit-layout .hud-key.selected,
+    body.edit-layout #joy-base.selected {
+      outline: 2.5px solid #38bdf8;
+    }
+
+    #layout-bar {
+      display: none;
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      border-radius: 12px;
+      padding: 10px 16px;
+      gap: 12px;
+      align-items: center;
+      z-index: 45;
+      flex-wrap: wrap;
+      max-width: 95vw;
+    }
+    body.edit-layout #layout-bar {
+      display: flex;
+    }
+    #layout-bar label {
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* 设置面板 */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 13, 20, 0.84);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 40;
+    }
+    .card {
+      width: 430px;
+      max-width: 92vw;
+      background: #182232;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+    .card h1 { font-size: 20px; margin-bottom: 4px; }
+    .card .desc { font-size: 12px; color: #94a3b8; margin-bottom: 18px; }
+    .row { margin-bottom: 14px; }
+    .row .lbl {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 5px;
+    }
+    .row input[type="range"],
+    .row select { width: 100%; }
+    .row select {
+      background: #243247;
+      color: #fff;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    .btn-row { display: flex; gap: 10px; margin-top: 16px; }
+    .primary-btn {
+      flex: 1;
+      padding: 11px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #09131f;
+      background: linear-gradient(135deg, #38bdf8, #4ade80);
+    }
+    .secondary-btn {
+      padding: 11px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #e2e8f0;
+      background: #243247;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="crosshair">
+    <div class="ch-dot"></div>
+    <div class="ch-bar" id="ch-t"></div>
+    <div class="ch-bar" id="ch-b"></div>
+    <div class="ch-bar" id="ch-l"></div>
+    <div class="ch-bar" id="ch-r"></div>
+  </div>
+  <div id="hitmarker"></div>
+
+  <div id="top-bar">
+    <div class="stat"><div class="stat-k">击中</div><div class="stat-v ok" id="s-hits">0</div></div>
+    <div class="stat"><div class="stat-k">命中率</div><div class="stat-v" id="s-acc">0.0%</div></div>
+    <div class="stat"><div class="stat-k">反应</div><div class="stat-v" id="s-rt">-</div></div>
+    <div class="stat"><div class="stat-k">连击</div><div class="stat-v ok" id="s-streak">0</div></div>
+  </div>
+
+  <div id="top-actions">
+    <button class="mini-btn" id="btn-edit-layout">调键位</button>
+    <button class="mini-btn" id="btn-open-menu">设置</button>
+  </div>
+
+  <div id="ammo-box"><span id="ammo-now">30</span> / <span id="ammo-res">90</span></div>
+
+  <!-- 触屏/可自定义键位 -->
+  <div id="joy-base" data-key="joystick"><div id="joy-knob"></div></div>
+  <div class="hud-key fire-key" id="key-fire" data-key="fire">开火</div>
+  <div class="hud-key" id="key-reload" data-key="reload">换弹</div>
+  <div class="hud-key" id="key-jump" data-key="jump">跳</div>
+
+  <!-- 键位编辑工具栏 -->
+  <div id="layout-bar">
+    <span style="font-size:12px;color:#7dd3fc;">拖动按钮改位置</span>
+    <label>
+      选中大小
+      <input type="range" id="key-scale-slider" min="0.6" max="1.8" step="0.05" value="1.0" />
+      <span id="key-scale-val">1.00x</span>
+    </label>
+    <button class="mini-btn" id="btn-reset-layout">重置键位</button>
+    <button class="mini-btn active" id="btn-save-layout">完成并保存</button>
+  </div>
+
+  <!-- 主设置面板 -->
+  <div id="overlay">
+    <div class="card">
+      <h1>蓝球练枪场</h1>
+      <p class="desc">支持触摸屏滑动瞄准、摇杆移动、鼠标锁定与键位自定义</p>
+
+      <div class="row">
+        <div class="lbl"><span>触屏瞄准灵敏度</span><span id="v-touch-sens">1.00</span></div>
+        <input type="range" id="i-touch-sens" min="0.2" max="3.5" step="0.05" value="1.0" />
+      </div>
+
+      <div class="row">
+        <div class="lbl"><span>鼠标灵敏度</span><span id="v-mouse-sens">1.00</span></div>
+        <input type="range" id="i-mouse-sens" min="0.2" max="3.0" step="0.05" value="1.0" />
+      </div>
+
+      <div class="row">
+        <div class="lbl"><span>蓝球数量</span><span id="v-count">3</span></div>
+        <input type="range" id="i-count" min="1" max="6" step="1" value="3" />
+      </div>
+
+      <div class="row">
+        <div class="lbl"><span>蓝球大小</span><span id="v-size">0.42m</span></div>
+        <input type="range" id="i-size" min="0.22" max="0.68" step="0.02" value="0.42" />
+      </div>
+
+      <div class="row">
+        <div class="lbl"><span>目标模式</span></div>
+        <select id="i-mode">
+          <option value="static">固定蓝球</option>
+          <option value="strafe">左右移动蓝球</option>
+        </select>
+      </div>
+
+      <div class="btn-row">
+        <button class="secondary-btn" id="btn-menu-layout">调整键位</button>
+        <button class="primary-btn" id="btn-play">进入练枪场</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+
+    // ---------------- 音效 ----------------
+    class AudioEngine {
+      constructor() { this.ctx = null; }
+      unlock() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+      }
+      shot() {
+        this.unlock();
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(170, t);
+        osc.frequency.exponentialRampToValueAtTime(40, t + 0.09);
+        g.gain.setValueAtTime(0.32, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.1);
+
+        const len = Math.floor(this.ctx.sampleRate * 0.075);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.7);
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const flt = this.ctx.createBiquadFilter();
+        flt.type = "bandpass";
+        flt.frequency.setValueAtTime(1450, t);
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(0.38, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+        src.connect(flt).connect(ng).connect(this.ctx.destination);
+        src.start(t);
+      }
+      hit() {
+        this.unlock();
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(980, t);
+        osc.frequency.exponentialRampToValueAtTime(1520, t + 0.055);
+        g.gain.setValueAtTime(0.18, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.065);
+      }
+      dry() {
+        this.unlock();
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = "square";
+        osc.frequency.setValueAtTime(550, t);
+        g.gain.setValueAtTime(0.06, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.025);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.03);
+      }
+    }
+    const audio = new AudioEngine();
+
+    // ---------------- 3D 场景 ----------------
+    const container = document.getElementById("canvas-container");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x18202c);
+    scene.fog = new THREE.FogExp2(0x18202c, 0.014);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 120);
+    const EYE_HEIGHT = 1.7;
+    camera.position.set(0, EYE_HEIGHT, 0);
+    camera.rotation.order = "YXZ";
+    scene.add(camera);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    dirLight.position.set(8, 16, 10);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+    rimLight.position.set(-10, 8, -14);
+    scene.add(rimLight);
+
+    function makeGridTex() {
+      const c = document.createElement("canvas");
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#222b38";
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= 512; i += 64) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(16, 16);
+      return tex;
+    }
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 80),
+      new THREE.MeshStandardMaterial({ map: makeGridTex(), roughness: 0.72, metalness: 0.15 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const backWall = new THREE.Mesh(
+      new THREE.BoxGeometry(36, 12, 0.6),
+      new THREE.MeshStandardMaterial({ color: 0x1c2532, roughness: 0.85, metalness: 0.1 })
+    );
+    backWall.position.set(0, 6, -18);
+    backWall.receiveShadow = true;
+    scene.add(backWall);
+
+    const refLine = new THREE.Mesh(
+      new THREE.BoxGeometry(28, 0.08, 0.1),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35 })
+    );
+    refLine.position.set(0, 2.2, -17.65);
+    scene.add(refLine);
+
+    // ---------------- 分件步枪模型 ----------------
+    const weaponRoot = new THREE.Group();
+    const baseGunPos = new THREE.Vector3(0.24, -0.22, -0.46);
+    weaponRoot.position.copy(baseGunPos);
+    camera.add(weaponRoot);
+
+    const matGunMetal = new THREE.MeshStandardMaterial({ color: 0x22272e, metalness: 0.84, roughness: 0.28 });
+    const matDarkSteel = new THREE.MeshStandardMaterial({ color: 0x14171c, metalness: 0.9, roughness: 0.22 });
+    const matPolymer = new THREE.MeshStandardMaterial({ color: 0x2b303a, metalness: 0.12, roughness: 0.68 });
+    const matBrass = new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 0.85, roughness: 0.32 });
+
+    const gunGroup = new THREE.Group();
+    weaponRoot.add(gunGroup);
+
+    const upperRec = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.068, 0.24), matGunMetal);
+    upperRec.position.set(0, 0.02, -0.02);
+    const lowerRec = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.045, 0.19), matDarkSteel);
+    lowerRec.position.set(0, -0.028, -0.01);
+    gunGroup.add(upperRec, lowerRec);
+
+    for (let i = -4; i <= 5; i++) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.008, 0.012), matDarkSteel);
+      tooth.position.set(0, 0.058, -0.11 + i * 0.024);
+      gunGroup.add(tooth);
+    }
+
+    const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.064, 0.26), matPolymer);
+    handguard.position.set(0, 0.022, -0.26);
+    gunGroup.add(handguard);
+
+    for (let i = 0; i < 4; i++) {
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.061, 0.012, 0.036), matDarkSteel);
+      vent.position.set(0, 0.024, -0.18 - i * 0.052);
+      gunGroup.add(vent);
+    }
+
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.22, 16), matDarkSteel);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.026, -0.46);
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.015, 0.065, 16), matGunMetal);
+    muzzle.rotation.x = Math.PI / 2;
+    muzzle.position.set(0, 0.026, -0.58);
+    gunGroup.add(barrel, muzzle);
+
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.16, 0.068), matDarkSteel);
+    mag.position.set(0, -0.115, -0.08);
+    mag.rotation.x = 0.22;
+    gunGroup.add(mag);
+
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.115, 0.052), matPolymer);
+    grip.position.set(0, -0.082, 0.068);
+    grip.rotation.x = -0.34;
+    gunGroup.add(grip);
+
+    const stockTube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.18, 14), matGunMetal);
+    stockTube.rotation.x = Math.PI / 2;
+    stockTube.position.set(0, 0.032, 0.17);
+    const stockPad = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.125, 0.13), matPolymer);
+    stockPad.position.set(0, -0.015, 0.22);
+    stockPad.rotation.x = -0.08;
+    gunGroup.add(stockTube, stockPad);
+
+    const sightBase = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.014, 0.065), matDarkSteel);
+    sightBase.position.set(0, 0.068, -0.03);
+    const sightL = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.038, 0.058), matGunMetal);
+    sightL.position.set(-0.02, 0.092, -0.03);
+    const sightR = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.038, 0.058), matGunMetal);
+    sightR.position.set(0.02, 0.092, -0.03);
+    const sightTop = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.005, 0.058), matGunMetal);
+    sightTop.position.set(0, 0.111, -0.03);
+    gunGroup.add(sightBase, sightL, sightR, sightTop);
+
+    const flashGroup = new THREE.Group();
+    flashGroup.position.set(0, 0.026, -0.63);
+    flashGroup.visible = false;
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffb703,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const f1 = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.16, 8), flashMat);
+    f1.rotation.x = -Math.PI / 2;
+    const f2 = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.12, 8), flashMat);
+    f2.rotation.x = -Math.PI / 2;
+    f2.rotation.z = 0.7;
+    flashGroup.add(f1, f2);
+    gunGroup.add(flashGroup);
+
+    const casings = [];
+    const casingGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.024, 8);
+    casingGeo.rotateZ(Math.PI / 2);
+    function emitCasing() {
+      const m = new THREE.Mesh(casingGeo, matBrass);
+      const p = new THREE.Vector3(0.04, 0.035, -0.04);
+      gunGroup.localToWorld(p);
+      m.position.copy(p);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+      const back = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
+      const vel = right.multiplyScalar(2.3 + Math.random())
+        .add(up.multiplyScalar(1.7 + Math.random() * 0.8))
+        .add(back.multiplyScalar(0.5 + Math.random() * 0.4));
+      scene.add(m);
+      casings.push({
+        m,
+        vel,
+        rv: new THREE.Vector3((Math.random() - 0.5) * 26, (Math.random() - 0.5) * 26, (Math.random() - 0.5) * 26),
+        life: 1.3
+      });
+    }
+
+    // ---------------- 蓝色靶球 ----------------
+    const targets = [];
+    const ballMat = new THREE.MeshStandardMaterial({
+      color: 0x2563eb,
+      emissive: 0x1d4ed8,
+      emissiveIntensity: 0.42,
+      roughness: 0.22,
+      metalness: 0.35
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x93c5fd,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide
+    });
+
+    let targetCount = 3;
+    let targetRadius = 0.42;
+    let targetMode = "static";
+
+    function respawnBall(t) {
+      for (let i = 0; i < 15; i++) {
+        const x = (Math.random() - 0.5) * 9.5;
+        const y = 1.05 + Math.random() * 2.55;
+        const z = -9.5 - Math.random() * 6.0;
+        const conflict = targets.some((o) => o !== t && Math.hypot(o.bx - x, o.by - y, o.bz - z) < targetRadius * 3.4);
+        if (!conflict) {
+          t.bx = x; t.by = y; t.bz = z;
+          break;
+        }
+      }
+      t.grp.position.set(t.bx, t.by, t.bz);
+      t.grp.scale.setScalar(0.01);
+      t.spawn = performance.now();
+    }
+
+    function makeBall() {
+      const grp = new THREE.Group();
+      const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 24), ballMat);
+      sphere.castShadow = true;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.14, 1.22, 32), ringMat);
+      grp.add(sphere, ring);
+      scene.add(grp);
+      const t = {
+        grp, sphere, ring,
+        spawn: performance.now(),
+        bx: 0, by: 1.7, bz: -12,
+        phase: Math.random() * Math.PI * 2,
+        spd: 1.4 + Math.random() * 1.1,
+        rng: 1.5 + Math.random() * 1.4
+      };
+      respawnBall(t);
+      return t;
+    }
+
+    function syncBalls() {
+      while (targets.length < targetCount) targets.push(makeBall());
+      while (targets.length > targetCount) scene.remove(targets.pop().grp);
+      targets.forEach((t) => t.grp.scale.setScalar(targetRadius));
+    }
+    syncBalls();
+
+    // ---------------- 游戏状态与射击 ----------------
+    let running = false;
+    let isEditingLayout = false;
+    let pointerLocked = false;
+
+    let touchSens = 1.0;
+    let mouseSens = 1.0;
+
+    let yaw = 0, pitch = 0;
+    let velY = 0, grounded = true;
+
+    let recoilP = 0, recoilY = 0;
+    let kickZ = 0, kickRotX = 0;
+    let spread = 0;
+
+    const MAG = 30;
+    let ammo = MAG, reserve = 90;
+    let reloading = false, reloadLeft = 0;
+    const RELOAD_TIME = 1.35;
+
+    let lastFire = 0;
+    const FIRE_GAP = 0.1;
+    let firingMouse = false;
+    let firingTouch = false;
+
+    let hits = 0, shots = 0, streak = 0;
+    const rts = [];
+
+    const elHits = document.getElementById("s-hits");
+    const elAcc = document.getElementById("s-acc");
+    const elRt = document.getElementById("s-rt");
+    const elStreak = document.getElementById("s-streak");
+    const elAmmoNow = document.getElementById("ammo-now");
+    const elAmmoRes = document.getElementById("ammo-res");
+    const elHitmarker = document.getElementById("hitmarker");
+    const elOverlay = document.getElementById("overlay");
+
+    function refreshHUD() {
+      elHits.textContent = hits;
+      elAcc.textContent = shots > 0 ? `${((hits / shots) * 100).toFixed(1)}%` : "0.0%";
+      elRt.textContent = rts.length > 0 ? `${Math.round(rts.reduce((a, b) => a + b, 0) / rts.length)}ms` : "-";
+      elStreak.textContent = streak;
+      elAmmoNow.textContent = ammo;
+      elAmmoRes.textContent = reserve;
+    }
+
+    function flashHit() {
+      elHitmarker.style.opacity = "1";
+      clearTimeout(flashHit._t);
+      flashHit._t = setTimeout(() => { elHitmarker.style.opacity = "0"; }, 110);
+    }
+
+    function triggerReload() {
+      if (reloading || ammo === MAG || reserve <= 0) return;
+      reloading = true;
+      reloadLeft = RELOAD_TIME;
+    }
+
+    function triggerJump() {
+      if (grounded) {
+        velY = 6.2;
+        grounded = false;
+      }
+    }
+
+    const raycaster = new THREE.Raycaster();
+    function tryFire() {
+      if (!running || isEditingLayout) return;
+      const now = performance.now();
+      if (now - lastFire < FIRE_GAP * 1000 || reloading) return;
+      if (ammo <= 0) { audio.dry(); return; }
+
+      lastFire = now;
+      ammo--;
+      shots++;
+      audio.shot();
+      emitCasing();
+      refreshHUD();
+
+      flashGroup.visible = true;
+      flashGroup.rotation.z = Math.random() * Math.PI * 2;
+      clearTimeout(tryFire._f);
+      tryFire._f = setTimeout(() => { flashGroup.visible = false; }, 35);
+
+      recoilP += 0.011 + Math.random() * 0.004;
+      recoilY += (Math.random() - 0.5) * 0.009;
+      kickZ = 0.055;
+      kickRotX = 0.14;
+      spread = Math.min(18, spread + 5.5);
+
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const hitList = raycaster.intersectObjects(targets.map((t) => t.sphere), false);
+      if (hitList.length > 0) {
+        const hitObj = targets.find((t) => t.sphere === hitList[0].object);
+        if (hitObj) {
+          hits++;
+          streak++;
+          const rt = Math.round(now - hitObj.spawn);
+          rts.push(rt);
+          if (rts.length > 50) rts.shift();
+          audio.hit();
+          flashHit();
+          respawnBall(hitObj);
+          refreshHUD();
+        }
+      } else {
+        streak = 0;
+        refreshHUD();
+      }
+
+      if (ammo === 0 && reserve > 0) triggerReload();
+    }
+
+    // ---------------- 键位自定义系统 ----------------
+    const STORAGE_KEY = "aim_trainer_custom_keys_v1";
+    function getDefaultLayout() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      return {
+        joystick: { x: 110, y: h - 125, size: 120 },
+        fire:     { x: w - 105, y: h - 125, size: 84 },
+        reload:   { x: w - 205, y: h - 95, size: 58 },
+        jump:     { x: w - 105, y: h - 225, size: 58 }
+      };
+    }
+
+    let layout = (() => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return { ...getDefaultLayout(), ...JSON.parse(raw) };
+      } catch (_) {}
+      return getDefaultLayout();
+    })();
+
+    const keyEls = {
+      joystick: document.getElementById("joy-base"),
+      fire:     document.getElementById("key-fire"),
+      reload:   document.getElementById("key-reload"),
+      jump:     document.getElementById("key-jump")
+    };
+    const joyKnob = document.getElementById("joy-knob");
+    let selectedKeyId = "fire";
+
+    function applyLayout() {
+      for (const [id, el] of Object.entries(keyEls)) {
+        const cfg = layout[id];
+        if (!cfg) continue;
+        el.style.width = `${cfg.size}px`;
+        el.style.height = `${cfg.size}px`;
+        el.style.left = `${cfg.x - cfg.size / 2}px`;
+        el.style.top = `${cfg.y - cfg.size / 2}px`;
+        el.classList.toggle("selected", isEditingLayout && id === selectedKeyId);
+      }
+    }
+    applyLayout();
+
+    function selectKeyForEdit(id) {
+      selectedKeyId = id;
+      const cfg = layout[id];
+      const scale = cfg ? cfg.size / 84 : 1;
+      document.getElementById("key-scale-slider").value = Math.min(1.8, Math.max(0.6, scale.toFixed(2)));
+      document.getElementById("key-scale-val").textContent = `${scale.toFixed(2)}x`;
+      applyLayout();
+    }
+
+    // 编辑模式下拖拽键位
+    let dragKeyId = null;
+    let dragOffsetX = 0, dragOffsetY = 0;
+    for (const [id, el] of Object.entries(keyEls)) {
+      el.addEventListener("pointerdown", (e) => {
+        if (!isEditingLayout) return;
+        e.stopPropagation();
+        selectKeyForEdit(id);
+        dragKeyId = id;
+        const cfg = layout[id];
+        dragOffsetX = e.clientX - cfg.x;
+        dragOffsetY = e.clientY - cfg.y;
+        el.setPointerCapture(e.pointerId);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!isEditingLayout || dragKeyId !== id) return;
+        const pad = layout[id].size / 2 + 8;
+        layout[id].x = Math.min(window.innerWidth - pad, Math.max(pad, e.clientX - dragOffsetX));
+        layout[id].y = Math.min(window.innerHeight - pad, Math.max(pad, e.clientY - dragOffsetY));
+        applyLayout();
+      });
+      el.addEventListener("pointerup", () => {
+        if (dragKeyId === id) dragKeyId = null;
+      });
+    }
+
+    document.getElementById("key-scale-slider").addEventListener("input", (e) => {
+      const s = parseFloat(e.target.value);
+      document.getElementById("key-scale-val").textContent = `${s.toFixed(2)}x`;
+      const baseMap = { joystick: 120, fire: 84, reload: 58, jump: 58 };
+      if (layout[selectedKeyId]) {
+        layout[selectedKeyId].size = Math.round((baseMap[selectedKeyId] || 64) * s);
+        applyLayout();
+      }
+    });
+
+    document.getElementById("btn-reset-layout").addEventListener("click", () => {
+      layout = getDefaultLayout();
+      localStorage.removeItem(STORAGE_KEY);
+      selectKeyForEdit(selectedKeyId);
+    });
+
+    document.getElementById("btn-save-layout").addEventListener("click", () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
+      setEditMode(false);
+    });
+
+    function setEditMode(enable) {
+      isEditingLayout = enable;
+      document.body.classList.toggle("edit-layout", enable);
+      document.getElementById("btn-edit-layout").classList.toggle("active", enable);
+      if (enable) {
+        elOverlay.style.display = "none";
+        running = false;
+        if (document.pointerLockElement) document.exitPointerLock();
+        selectKeyForEdit(selectedKeyId);
+      } else {
+        applyLayout();
+      }
+    }
+
+    // ---------------- 触屏多点控制（摇杆 + 滑动瞄准 + 按键） ----------------
+    let joyTouchId = null;
+    let moveVecX = 0, moveVecZ = 0;
+
+    let aimTouchId = null;
+    let lastAimX = 0, lastAimY = 0;
+
+    let fireTouchId = null;
+
+    keyEls.joystick.addEventListener("touchstart", (e) => {
+      if (isEditingLayout || !running) return;
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      joyTouchId = t.identifier;
+      updateJoystick(t.clientX, t.clientY);
+    }, { passive: false });
+
+    keyEls.fire.addEventListener("touchstart", (e) => {
+      if (isEditingLayout || !running) return;
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      fireTouchId = t.identifier;
+      firingTouch = true;
+      keyEls.fire.classList.add("pressed");
+      tryFire();
+    }, { passive: false });
+
+    keyEls.reload.addEventListener("touchstart", (e) => {
+      if (isEditingLayout || !running) return;
+      e.preventDefault();
+      keyEls.reload.classList.add("pressed");
+      triggerReload();
+    }, { passive: false });
+    keyEls.reload.addEventListener("touchend", () => keyEls.reload.classList.remove("pressed"));
+
+    keyEls.jump.addEventListener("touchstart", (e) => {
+      if (isEditingLayout || !running) return;
+      e.preventDefault();
+      keyEls.jump.classList.add("pressed");
+      triggerJump();
+    }, { passive: false });
+    keyEls.jump.addEventListener("touchend", () => keyEls.jump.classList.remove("pressed"));
+
+    // 空白区域触摸滑动控制视角瞄准
+    container.addEventListener("touchstart", (e) => {
+      if (isEditingLayout || !running) return;
+      for (const t of e.changedTouches) {
+        if (aimTouchId === null && t.identifier !== joyTouchId && t.identifier !== fireTouchId) {
+          aimTouchId = t.identifier;
+          lastAimX = t.clientX;
+          lastAimY = t.clientY;
+        }
+      }
+    }, { passive: true });
+
+    window.addEventListener("touchmove", (e) => {
+      if (isEditingLayout || !running) return;
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          updateJoystick(t.clientX, t.clientY);
+        } else if (t.identifier === aimTouchId) {
+          const dx = t.clientX - lastAimX;
+          const dy = t.clientY - lastAimY;
+          lastAimX = t.clientX;
+          lastAimY = t.clientY;
+          const factor = 0.0042 * touchSens;
+          yaw -= dx * factor;
+          pitch -= dy * factor;
+          pitch = Math.max(-Math.PI * 0.45, Math.min(Math.PI * 0.45, pitch));
+        }
+      }
+    }, { passive: true });
+
+    function onTouchEndOrCancel(e) {
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          joyTouchId = null;
+          moveVecX = 0; moveVecZ = 0;
+          joyKnob.style.transform = "translate(-50%, -50%)";
+        }
+        if (t.identifier === aimTouchId) {
+          aimTouchId = null;
+        }
+        if (t.identifier === fireTouchId) {
+          fireTouchId = null;
+          firingTouch = false;
+          keyEls.fire.classList.remove("pressed");
+        }
+      }
+    }
+    window.addEventListener("touchend", onTouchEndOrCancel);
+    window.addEventListener("touchcancel", onTouchEndOrCancel);
+
+    function updateJoystick(cx, cy) {
+      const cfg = layout.joystick;
+      const maxR = cfg.size * 0.36;
+      let dx = cx - cfg.x;
+      let dy = cy - cfg.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      moveVecX = dx / maxR;
+      moveVecZ = dy / maxR;
+    }
+
+    // ---------------- 鼠标与键盘支持 ----------------
+    document.addEventListener("pointerlockchange", () => {
+      pointerLocked = document.pointerLockElement === renderer.domElement;
+      if (pointerLocked) {
+        running = true;
+        elOverlay.style.display = "none";
+      } else if (!isEditingLayout && !("ontouchstart" in window)) {
+        running = false;
+        firingMouse = false;
+        elOverlay.style.display = "flex";
+      }
+    });
+
+    document.addEventListener("mousemove", (e) => {
+      if (!running || !pointerLocked || isEditingLayout) return;
+      const f = 0.0021 * mouseSens;
+      yaw -= e.movementX * f;
+      pitch -= e.movementY * f;
+      pitch = Math.max(-Math.PI * 0.45, Math.min(Math.PI * 0.45, pitch));
+    });
+
+    document.addEventListener("mousedown", (e) => {
+      if (!running || !pointerLocked || isEditingLayout || e.button !== 0) return;
+      firingMouse = true;
+      tryFire();
+    });
+
+    document.addEventListener("mouseup", (e) => {
+      if (e.button === 0) firingMouse = false;
+    });
+
+    const keysDown = new Set();
+    document.addEventListener("keydown", (e) => {
+      keysDown.add(e.code);
+      if (!running || isEditingLayout) return;
+      if (e.code === "KeyR") triggerReload();
+      if (e.code === "Space") { e.preventDefault(); triggerJump(); }
+    });
+    document.addEventListener("keyup", (e) => keysDown.delete(e.code));
+
+    // ---------------- UI 绑定 ----------------
+    const bindSlider = (id, outId, fmt, fn) => {
+      const inp = document.getElementById(id);
+      const out = document.getElementById(outId);
+      inp.addEventListener("input", () => {
+        const val = parseFloat(inp.value);
+        out.textContent = fmt(val);
+        fn(val);
+      });
+    };
+    bindSlider("i-touch-sens", "v-touch-sens", (v) => v.toFixed(2), (v) => { touchSens = v; });
+    bindSlider("i-mouse-sens", "v-mouse-sens", (v) => v.toFixed(2), (v) => { mouseSens = v; });
+    bindSlider("i-count", "v-count", (v) => String(Math.round(v)), (v) => { targetCount = Math.round(v); syncBalls(); });
+    bindSlider("i-size", "v-size", (v) => `${v.toFixed(2)}m`, (v) => { targetRadius = v; syncBalls(); });
+
+    document.getElementById("i-mode").addEventListener("change", (e) => {
+      targetMode = e.target.value;
+    });
+
+    document.getElementById("btn-play").addEventListener("click", () => {
+      audio.unlock();
+      setEditMode(false);
+      running = true;
+      elOverlay.style.display = "none";
+      if (!("ontouchstart" in window) && renderer.domElement.requestPointerLock) {
+        renderer.domElement.requestPointerLock();
+      }
+    });
+
+    document.getElementById("btn-open-menu").addEventListener("click", () => {
+      setEditMode(false);
+      running = false;
+      firingMouse = false;
+      firingTouch = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+      elOverlay.style.display = "flex";
+    });
+
+    document.getElementById("btn-edit-layout").addEventListener("click", () => {
+      setEditMode(!isEditingLayout);
+    });
+
+    document.getElementById("btn-menu-layout").addEventListener("click", () => {
+      setEditMode(true);
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      applyLayout();
+    });
+
+    // ---------------- 准星与主循环 ----------------
+    const chT = document.getElementById("ch-t");
+    const chB = document.getElementById("ch-b");
+    const chL = document.getElementById("ch-l");
+    const chR = document.getElementById("ch-r");
+
+    function updateCrosshair(dt) {
+      spread = Math.max(0, spread - dt * 28);
+      const gap = 6 + spread;
+      const len = 8;
+      const t = 2;
+      chT.style.cssText = `width:${t}px;height:${len}px;left:${-t / 2}px;top:${-(gap + len)}px;`;
+      chB.style.cssText = `width:${t}px;height:${len}px;left:${-t / 2}px;top:${gap}px;`;
+      chL.style.cssText = `width:${len}px;height:${t}px;top:${-t / 2}px;left:${-(gap + len)}px;`;
+      chR.style.cssText = `width:${len}px;height:${t}px;top:${-t / 2}px;left:${gap}px;`;
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (running && (firingMouse || firingTouch)) {
+        tryFire();
+      }
+
+      // 移动（摇杆 + WASD）
+      let mx = moveVecX;
+      let mz = moveVecZ;
+      if (keysDown.has("KeyA")) mx -= 1;
+      if (keysDown.has("KeyD")) mx += 1;
+      if (keysDown.has("KeyW")) mz -= 1;
+      if (keysDown.has("KeyS")) mz += 1;
+      const mLen = Math.hypot(mx, mz);
+      if (mLen > 1) { mx /= mLen; mz /= mLen; }
+
+      const speed = 5.2;
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      camera.position.addScaledVector(forward, -mz * speed * dt);
+      camera.position.addScaledVector(right, mx * speed * dt);
+      camera.position.x = Math.max(-14, Math.min(14, camera.position.x));
+      camera.position.z = Math.max(-15, Math.min(12, camera.position.z));
+
+      if (!grounded) {
+        velY -= 16 * dt;
+        camera.position.y += velY * dt;
+        if (camera.position.y <= EYE_HEIGHT) {
+          camera.position.y = EYE_HEIGHT;
+          velY = 0;
+          grounded = true;
+        }
+      }
+
+      camera.rotation.y = yaw + recoilY;
+      camera.rotation.x = pitch + recoilP;
+      recoilP = THREE.MathUtils.lerp(recoilP, 0, 1 - Math.exp(-14 * dt));
+      recoilY = THREE.MathUtils.lerp(recoilY, 0, 1 - Math.exp(-14 * dt));
+
+      kickZ = THREE.MathUtils.lerp(kickZ, 0, 1 - Math.exp(-18 * dt));
+      kickRotX = THREE.MathUtils.lerp(kickRotX, 0, 1 - Math.exp(-18 * dt));
+
+      let reloadDrop = 0, reloadTilt = 0;
+      if (reloading) {
+        reloadLeft -= dt;
+        const p = 1 - Math.max(0, reloadLeft) / RELOAD_TIME;
+        const arc = Math.sin(p * Math.PI);
+        reloadDrop = -0.14 * arc;
+        reloadTilt = 0.35 * arc;
+        if (reloadLeft <= 0) {
+          const need = MAG - ammo;
+          const take = Math.min(need, reserve);
+          ammo += take;
+          reserve -= take;
+          reloading = false;
+          refreshHUD();
+        }
+      }
+
+      weaponRoot.position.set(
+        baseGunPos.x + Math.cos(now * 0.0018) * 0.002,
+        baseGunPos.y + Math.sin(now * 0.003) * 0.003 + reloadDrop,
+        baseGunPos.z + kickZ
+      );
+      weaponRoot.rotation.set(kickRotX, 0, reloadTilt);
+
+      for (const t of targets) {
+        const age = (now - t.spawn) / 1000;
+        const pop = targetRadius * Math.min(1, age / 0.12);
+        const x = targetMode === "strafe" ? t.bx + Math.sin(now * 0.001 * t.spd + t.phase) * t.rng : t.bx;
+        t.grp.position.set(x, t.by, t.bz);
+        t.grp.scale.setScalar(pop);
+        t.ring.lookAt(camera.position);
+      }
+
+      for (let i = casings.length - 1; i >= 0; i--) {
+        const c = casings[i];
+        c.life -= dt;
+        c.vel.y -= 9.8 * dt;
+        c.m.position.addScaledVector(c.vel, dt);
+        c.m.rotation.x += c.rv.x * dt;
+        c.m.rotation.y += c.rv.y * dt;
+        c.m.rotation.z += c.rv.z * dt;
+        if (c.m.position.y < 0.01) {
+          c.m.position.y = 0.01;
+          c.vel.y = Math.abs(c.vel.y) * 0.35;
+          c.vel.x *= 0.6; c.vel.z *= 0.6;
+        }
+        if (c.life <= 0) {
+          scene.remove(c.m);
+          casings.splice(i, 1);
+        }
+      }
+
+      updateCrosshair(dt);
+      renderer.render(scene, camera);
+    }
+
+    refreshHUD();
+    updateCrosshair(0);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
