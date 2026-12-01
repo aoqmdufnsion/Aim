@@ -1,0 +1,282 @@
+// =============================================================================
+// AKM 补丁：① 右侧快慢机拨片（替换）  ② 防尘盖细化（追加）  ③ 木护木（新增）
+// 坐标沿用原文件：枪口朝 -Z，机匣在 z = 0..258mm，枪管轴线 y = 0，导气管 y = 21.5
+// =============================================================================
+
+// ---- 在文件顶部 import 区追加这一行 ----
+// import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+// ============================ ① 真实弧形快慢机拨片 ============================
+// 【替换】原来的 buildAuthenticSelectorLever 整个函数
+function buildAuthenticSelectorLever() {
+  const pivot = new THREE.Group();
+  pivot.position.set(mm(17.65), mm(-9.5), mm(198.0));
+
+  // 冲压钢片轮廓：f = 向前(mm)，y = 相对轴心高度。后端抱轴，向前上方扫成弯刀形
+  const s = new THREE.Shape();
+  s.moveTo(-6, 5);
+  s.bezierCurveTo(30, 8, 90, 16, 140, 19.5);
+  s.quadraticCurveTo(148, 16, 141, 11.5);
+  s.bezierCurveTo(100, 8, 55, -1, 16, -6.2);
+  s.quadraticCurveTo(0, -9.5, -7.5, -4);
+  s.quadraticCurveTo(-10.5, 0, -6, 5);
+  const eye = new THREE.Path();
+  eye.absarc(134, 14.4, 2.1, 0, Math.PI * 2, true);
+  s.holes.push(eye);
+
+  const plateGeo = new THREE.ExtrudeGeometry(s, {
+    depth: 1.2, bevelEnabled: true, bevelThickness: 0.22, bevelSize: 0.22,
+    bevelSegments: 2, curveSegments: 28
+  });
+  plateGeo.rotateY(Math.PI / 2);      // shape.x(前) -> -Z，挤出方向 -> +X
+  plateGeo.translate(1.2, 0, 0);
+  plateGeo.scale(0.001, 0.001, 0.001);
+  pivot.add(new THREE.Mesh(plateGeo, matSelectorSteel));
+
+  // 轴心：冲压圆台 + 凸圈 + 铆头
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(mm(6.6), mm(7.0), mm(1.6), 32), matSelectorSteel);
+  hub.rotation.z = Math.PI / 2; hub.position.set(mm(1.2), 0, 0);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(mm(4.6), mm(0.55), 8, 32), matSelectorSteel);
+  ring.rotation.y = Math.PI / 2; ring.position.set(mm(2.55), 0, 0);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(mm(2.9), mm(3.3), mm(1.1), 20), matRivetSteel);
+  head.rotation.z = Math.PI / 2; head.position.set(mm(3.0), 0, 0);
+  pivot.add(hub, ring, head);
+
+  // 中央压筋 + 上缘卷边（沿拨片曲线）
+  const rib = new THREE.CatmullRomCurve3([[14, 0.4], [45, 4.6], [90, 9.4], [128, 13.6]]
+    .map(([f, y]) => new THREE.Vector3(mm(2.3), mm(y), -mm(f))));
+  const ribMesh = new THREE.Mesh(new THREE.TubeGeometry(rib, 40, mm(0.85), 8, false), matSelectorSteel);
+  ribMesh.scale.set(0.45, 1, 1);
+  ribMesh.position.x = mm(2.3) * 0.55;
+  pivot.add(ribMesh);
+
+  const edge = new THREE.CubicBezierCurve3(
+    new THREE.Vector3(mm(2.2), mm(4.4), mm(6)),
+    new THREE.Vector3(mm(2.2), mm(7.6), -mm(30)),
+    new THREE.Vector3(mm(2.2), mm(15.4), -mm(90)),
+    new THREE.Vector3(mm(2.2), mm(19.0), -mm(140))
+  );
+  pivot.add(new THREE.Mesh(new THREE.TubeGeometry(edge, 50, mm(0.5), 6, false), matSelectorSteel));
+
+  // 后端向外折出的拇指拨耳 + 防滑横纹
+  const ear = new THREE.Mesh(new THREE.BoxGeometry(mm(6.8), mm(1.3), mm(11.5)), matSelectorSteel);
+  ear.position.set(mm(4.9), mm(5.2), mm(9.5));
+  ear.rotation.z = -0.12;
+  pivot.add(ear);
+  for (let i = 0; i < 4; i++) {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(mm(5.6), mm(0.6), mm(0.8)), matSelectorSteel);
+    r.position.set(mm(5.0), mm(6.0), mm(5.2 + i * 2.6));
+    pivot.add(r);
+  }
+  // 定位凸点
+  const dimple = new THREE.Mesh(new THREE.SphereGeometry(mm(1.5), 12, 10), matRivetSteel);
+  dimple.scale.set(0.5, 1, 1);
+  dimple.position.set(mm(0.8), mm(-3.8), -mm(34));
+  pivot.add(dimple);
+  return pivot;
+}
+
+// ============================ ② 防尘盖细化（只追加） ============================
+// 【在 buildPhotoAccurateDustCover 里 `group.add(tailGroup); return group;` 之前加一行】
+//     refineDustCover(group, nz, nu, topSlopePlate);
+function refineDustCover(group, nz, nu, topSlopePlate) {
+  const loft = group.children[0];
+  const pos = loft.geometry.attributes.position;
+  const stride = nu + 1;
+
+  // 磷化黑钢：更哑、更细的颗粒
+  const parker = new THREE.MeshStandardMaterial({
+    color: 0x23282a, metalness: 0.8, roughness: 0.42,
+    bumpMap: steelBump, bumpScale: 0.0005
+  });
+  group.traverse((o) => { if (o.isMesh && o.material === matDustCoverSteel) o.material = parker; });
+
+  // 沿盖子下沿（含抛壳窗抬高处）做卷边加强筋，完全贴合曲面
+  for (const col of [0, nu]) {
+    const pts = [];
+    for (let iz = 2; iz <= nz - 2; iz++) {
+      const i = iz * stride + col;
+      const sx = col === 0 ? -1 : 1;
+      pts.push(new THREE.Vector3(pos.getX(i) + sx * mm(0.3), pos.getY(i) - mm(0.15), pos.getZ(i)));
+    }
+    const bead = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 300, mm(0.95), 8, false), parker);
+    group.add(bead);
+  }
+
+  // 前端卷边铰接管 + 两个前挂钩
+  const hinge = new THREE.Mesh(new THREE.CylinderGeometry(mm(2.1), mm(2.1), mm(24), 16), parker);
+  hinge.rotation.z = Math.PI / 2; hinge.position.set(0, mm(19.2), mm(2.2));
+  group.add(hinge);
+  for (const sx of [-1, 1]) {
+    const hook = new THREE.Mesh(new THREE.BoxGeometry(mm(4.2), mm(6.5), mm(1.2)), parker);
+    hook.position.set(sx * mm(10.5), mm(16.5), mm(1.6));
+    group.add(hook);
+  }
+
+  // 尾部斜切板两条压筋
+  for (const sx of [-1, 1]) {
+    const r = new THREE.Mesh(new THREE.BoxGeometry(mm(1.7), mm(1.0), mm(27)), parker);
+    r.position.set(sx * mm(5.2), mm(24.8) + mm(1.0) * 0.71, mm(245.5) + mm(1.0) * 0.70);
+    r.rotation.x = 0.78;
+    group.add(r);
+  }
+}
+
+// ============================ ③ 原木护木（新增） ============================
+// 【在 stage2 之后加：】 const handguard = buildAKMHandguard(); scene.add(handguard);
+function createWoodMaterial() {
+  const W = 1024, H = 1024;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, "#9a5a2b"); g.addColorStop(0.5, "#b36e38"); g.addColorStop(1, "#8e5126");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 950; i++) {            // 顺纹年轮线
+    const x0 = Math.random() * W, amp = Math.random() * 7, ph = Math.random() * 6.28, fr = 0.003 + Math.random() * 0.009;
+    const dark = Math.random() < 0.55;
+    x.strokeStyle = dark ? `rgba(66,32,11,${0.05 + Math.random() * 0.2})` : `rgba(226,166,104,${0.04 + Math.random() * 0.13})`;
+    x.lineWidth = 0.5 + Math.random() * 2.4;
+    x.beginPath();
+    for (let y = 0; y <= H; y += 16) { const px = x0 + Math.sin(y * fr + ph) * amp; y === 0 ? x.moveTo(px, y) : x.lineTo(px, y); }
+    x.stroke();
+  }
+  for (let k = 0; k < 7; k++) {              // 弦切山形纹
+    const cx = Math.random() * W, cy = Math.random() * H;
+    for (let r = 0; r < 10; r++) {
+      x.strokeStyle = `rgba(78,38,13,${0.11 - r * 0.009})`; x.lineWidth = 1.2;
+      x.beginPath(); x.ellipse(cx, cy, 9 + r * 8, 80 + r * 46, 0, 0, 6.283); x.stroke();
+    }
+  }
+  for (let i = 0; i < 5200; i++) {           // 导管孔
+    x.fillStyle = "rgba(46,22,7,0.34)";
+    x.fillRect(Math.random() * W, Math.random() * H, 1, 2 + Math.random() * 8);
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const b = document.createElement("canvas"); b.width = W; b.height = H;
+  const bx = b.getContext("2d");
+  bx.filter = "grayscale(1) contrast(1.5)"; bx.drawImage(c, 0, 0);
+  const bump = new THREE.CanvasTexture(b);
+
+  for (const t of [map, bump]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+  return new THREE.MeshPhysicalMaterial({
+    map, bumpMap: bump, bumpScale: 0.0006, roughness: 0.52, metalness: 0.0,
+    clearcoat: 0.28, clearcoatRoughness: 0.5, side: THREE.DoubleSide
+  });
+}
+
+const superEll = (a, b, p, th) => [
+  a * Math.sign(Math.cos(th)) * Math.pow(Math.abs(Math.cos(th)), 2 / p),
+  b * Math.sign(Math.sin(th)) * Math.pow(Math.abs(Math.sin(th)), 2 / p)
+];
+
+// 沿 Z 放样：profileFn(t) 返回 [环1, 环2...]，每环 [[x,y]...]（mm），环点数各截面一致
+function loftProfile(profileFn, z0, z1, nz) {
+  const secs = [];
+  for (let i = 0; i <= nz; i++) secs.push(profileFn(i / nz));
+  const parts = [];
+  const len = Math.abs(z1 - z0);
+  for (let l = 0; l < secs[0].length; l++) {
+    const n = secs[0][l].length, cum = [0];
+    for (let j = 1; j <= n; j++) {
+      const a = secs[0][l][j - 1], b = secs[0][l][j % n];
+      cum.push(cum[j - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+    }
+    const P = [], U = [], I = [];
+    for (let i = 0; i <= nz; i++) {
+      const z = z0 + (z1 - z0) * i / nz;
+      for (let j = 0; j <= n; j++) {
+        const p = secs[i][l][j % n];
+        P.push(mm(p[0]), mm(p[1]), mm(z));
+        U.push(cum[j] / 90, (i / nz) * len / 200);
+      }
+    }
+    for (let i = 0; i < nz; i++) for (let j = 0; j < n; j++) {
+      const a = i * (n + 1) + j, b = a + 1, c = a + n + 1, d = c + 1;
+      I.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
+    g.setIndex(I); g.computeVertexNormals();
+    parts.push(g);
+  }
+  for (const i of [0, nz]) {                 // 端面封口
+    const loops = secs[i], z = i === 0 ? z0 : z1;
+    const contour = loops[0].map(p => new THREE.Vector2(p[0], p[1]));
+    const holes = loops.slice(1).map(h => h.map(p => new THREE.Vector2(p[0], p[1])));
+    const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+    const all = contour.concat(...holes);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(all.flatMap(p => [mm(p.x), mm(p.y), mm(z)]), 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(all.flatMap(p => [p.x / 60 + 0.5, p.y / 60]), 2));
+    g.setIndex(tris.flat()); g.computeVertexNormals();
+    parts.push(g);
+  }
+  return mergeGeometries(parts);
+}
+
+// 下护木：U 形木槽，后高前低，底部三道握持凹槽（z -262 -> -52，约 210mm）
+function lowerHandguardProfile(t) {
+  const front = 1 - 0.13 * (1 - smoothstep(0, 0.07, t));
+  const swell = (1 + 0.12 * t) * front;
+  let g = 0;
+  for (const c of [0.36, 0.52, 0.68]) g += Math.exp(-Math.pow((t - c) / 0.022, 2));
+  const a = 20.5 * swell, bb = 19.5 * swell - 2.0 * g;
+  const ai = a - 3.2, bi = bb - 3.0, cy = -12, top = 5, M = 22;
+  const loop = [[a, top]];
+  for (let j = 0; j <= M; j++) { const p = superEll(a, bb, 2.7, -j / M * Math.PI); loop.push([p[0], cy + p[1]]); }
+  loop.push([-a, top], [-ai, top]);
+  for (let j = 0; j <= M; j++) { const p = superEll(ai, bi, 2.7, -Math.PI + j / M * Math.PI); loop.push([p[0], cy + p[1]]); }
+  loop.push([ai, top]);
+  return [loop];
+}
+
+// 上护木：倒 U 形拱，罩住导气管（z -262 -> -38，约 224mm）
+function upperHandguardProfile(t) {
+  const f = 1 - 0.06 * (1 - smoothstep(0, 0.03, t));
+  const a = 17.5 * (0.95 + 0.05 * t) * f, bt = 18.5 * f;
+  const ai = a - 3.6, bti = bt - 3.2, cy = 16.5, bot = 5, M = 24;
+  const loop = [[a, bot]];
+  for (let j = 0; j <= M; j++) { const p = superEll(a, bt, 3.0, j / M * Math.PI); loop.push([p[0], cy + p[1]]); }
+  loop.push([-a, bot], [-ai, bot]);
+  for (let j = 0; j <= M; j++) { const p = superEll(ai, bti, 3.0, Math.PI - j / M * Math.PI); loop.push([p[0], cy + p[1]]); }
+  loop.push([ai, bot]);
+  return [loop];
+}
+
+// 内衬隔热钢板（比木头两端各伸出 4mm）
+function linerProfile() {
+  const a = 13.9 - 0.05, bt = 15.3 - 0.05, cy = 16.5, M = 24, loop = [[a, 6]];
+  for (let j = 0; j <= M; j++) { const p = superEll(a, bt, 3.0, j / M * Math.PI); loop.push([p[0], cy + p[1]]); }
+  loop.push([-a, 6], [-a + 0.8, 6]);
+  for (let j = 0; j <= M; j++) { const p = superEll(a - 0.8, bt - 0.8, 3.0, Math.PI - j / M * Math.PI); loop.push([p[0], cy + p[1]]); }
+  loop.push([a - 0.8, 6]);
+  return [loop];
+}
+
+function buildAKMHandguard() {
+  const g = new THREE.Group();
+  const wood = createWoodMaterial();
+
+  g.add(new THREE.Mesh(loftProfile(lowerHandguardProfile, -262, -52, 150), wood));
+  g.add(new THREE.Mesh(loftProfile(upperHandguardProfile, -262, -38, 150), wood));
+  g.add(new THREE.Mesh(loftProfile(linerProfile, -266, -34, 2), matDustCoverSteel));
+
+  // 下护木前端钢箍（取下护木截面放大 3.5%）
+  const ferrule = (t) => [lowerHandguardProfile(0)[0].map(([x, y]) => [x * 1.035, y * 1.035])];
+  g.add(new THREE.Mesh(loftProfile(ferrule, -271, -262, 1), matReceiverBlack));
+
+  // 下护木侧面固定螺钉（带一字槽）
+  for (const side of [-1, 1]) {
+    const scr = new THREE.Mesh(new THREE.CylinderGeometry(mm(2.4), mm(2.4), mm(1.2), 16), matRivetSteel);
+    scr.rotation.z = Math.PI / 2; scr.position.set(side * mm(21.1), mm(-12), mm(-78));
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(mm(0.4), mm(0.7), mm(4.2)), matBoreDark);
+    slot.position.set(side * mm(21.8), mm(-12), mm(-78));
+    g.add(scr, slot);
+  }
+  return g;
+}
