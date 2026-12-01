@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AKM 基础版 - 枪身主体 + 短版快慢机 + 握把 + 扳机 + 弹匣</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #12161d;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+      color: #f1f5f9;
+    }
+    #app { position: fixed; inset: 0; }
+    #hud {
+      position: fixed; top: 14px; left: 14px;
+      background: rgba(15, 21, 30, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+      padding: 12px 16px;
+      border-radius: 10px;
+      max-width: 380px;
+      pointer-events: none;
+    }
+    #hud h1 { font-size: 15px; color: #38bdf8; margin-bottom: 4px; }
+    #hud p { font-size: 12px; color: #cbd5e1; line-height: 1.55; }
+    #controls {
+      position: fixed; top: 14px; right: 14px;
+      display: flex; flex-direction: column; gap: 8px;
+      z-index: 10;
+    }
+    .btn {
+      background: rgba(24, 34, 48, 0.92);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn.active { background: #0284c7; border-color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="hud">
+    <h1>AKM 基础结构：机匣 + 短版快慢机 + 握把 + 扳机 + 弹匣</h1>
+    <p>
+      - 机匣盖尾部：去除粗斜切拼块，改为连续曲面自然收口<br/>
+      - 快慢机拨片：缩短至约104mm，修正上翘弧度与转轴结构<br/>
+      - 补齐基础件：原木握把、扳机护圈/扳机、弧形弹匣
+    </p>
+  </div>
+  <div id="controls">
+    <button class="btn active" id="btn-selector">切换快慢机档位</button>
+    <button class="btn" id="btn-bolt">拉动枪栓后坐 / 回弹</button>
+    <button class="btn" id="btn-cover">揭开 / 盖上机匣盖</button>
+    <button class="btn" id="btn-right">右侧快慢机特写</button>
+    <button class="btn" id="btn-full">全局侧视</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x141922);
+
+    const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.003, 10);
+    camera.position.set(0.42, 0.04, 0.13);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    document.getElementById("app").appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 1.05;
+
+    const keyLight = new THREE.DirectionalLight(0xfffbeb, 2.35);
+    keyLight.position.set(1.2, 2.2, 1.0);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 1.15);
+    fillLight.position.set(-1.5, 0.9, -1.5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.85);
+    rimLight.position.set(0.3, -1.2, -0.5);
+    scene.add(rimLight);
+
+    const grid = new THREE.GridHelper(1.0, 100, 0x38bdf8, 0x263244);
+    grid.position.set(0, -0.19, 0.13);
+    scene.add(grid);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, -0.04, 0.13);
+    controls.enableDamping = true;
+    controls.minDistance = 0.025;
+    controls.maxDistance = 1.4;
+
+    const mm = (v) => v * 0.001;
+    const smoothstep = (e0, e1, x) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+
+    function createStampedSteelBump() {
+      const c = document.createElement("canvas");
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 900; i++) {
+        const y = Math.random() * 256;
+        const v = 114 + Math.floor(Math.random() * 28);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(0, y, 256, 1);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      return tex;
+    }
+
+    function createWoodMaterial() {
+      const W = 512, H = 512;
+      const c = document.createElement("canvas");
+      c.width = W; c.height = H;
+      const x = c.getContext("2d");
+      const g = x.createLinearGradient(0, 0, W, 0);
+      g.addColorStop(0, "#b35922");
+      g.addColorStop(0.5, "#ce7736");
+      g.addColorStop(1, "#9c4c1b");
+      x.fillStyle = g;
+      x.fillRect(0, 0, W, H);
+      for (let i = 0; i < 550; i++) {
+        const x0 = Math.random() * W;
+        const amp = Math.random() * 4;
+        const ph = Math.random() * 6.28;
+        const fr = 0.005 + Math.random() * 0.012;
+        x.strokeStyle = `rgba(54,22,6,${0.08 + Math.random() * 0.22})`;
+        x.lineWidth = 0.7 + Math.random() * 1.6;
+        x.beginPath();
+        for (let y = 0; y <= H; y += 16) {
+          const px = x0 + Math.sin(y * fr + ph) * amp;
+          y === 0 ? x.moveTo(px, y) : x.lineTo(px, y);
+        }
+        x.stroke();
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      return new THREE.MeshPhysicalMaterial({
+        map,
+        roughness: 0.45,
+        metalness: 0.0,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.42
+      });
+    }
+
+    const steelBump = createStampedSteelBump();
+    const matWood = createWoodMaterial();
+    const matReceiverBlack = new THREE.MeshStandardMaterial({
+      color: 0x22272f, metalness: 0.86, roughness: 0.33, bumpMap: steelBump, bumpScale: 0.00035
+    });
+    const matDustCoverSteel = new THREE.MeshStandardMaterial({
+      color: 0x262d37, metalness: 0.87, roughness: 0.30, bumpMap: steelBump, bumpScale: 0.00032
+    });
+    const matSelectorSteel = new THREE.MeshStandardMaterial({
+      color: 0x303846, metalness: 0.90, roughness: 0.25, bumpMap: steelBump, bumpScale: 0.00028
+    });
+    const matMilledTrunnion = new THREE.MeshStandardMaterial({
+      color: 0x3b4351, metalness: 0.90, roughness: 0.28, bumpMap: steelBump, bumpScale: 0.0003
+    });
+    const matBoltCarrierChrome = new THREE.MeshStandardMaterial({
+      color: 0xb8c2cf, metalness: 0.96, roughness: 0.17, bumpMap: steelBump, bumpScale: 0.00018
+    });
+    const matRivetSteel = new THREE.MeshStandardMaterial({
+      color: 0x8592a6, metalness: 0.95, roughness: 0.19
+    });
+    const matSpringSteel = new THREE.MeshStandardMaterial({
+      color: 0x5d6775, metalness: 0.94, roughness: 0.22
+    });
+    const matBoreDark = new THREE.MeshStandardMaterial({
+      color: 0x0b0e13, metalness: 0.5, roughness: 0.65
+    });
+
+    // =========================================================================
+    // 短版精准快慢机拨片（约 104mm，停在抛壳窗后方，前端微翘收腰）
+    // =========================================================================
+    function buildAuthenticSelectorLever() {
+      const pivot = new THREE.Group();
+      pivot.position.set(mm(17.65), mm(-9.2), mm(198.0));
+
+      const s = new THREE.Shape();
+      s.moveTo(0, 7.2);
+      s.bezierCurveTo(26, 6.8, 66, 10.0, 96, 14.2);
+      s.bezierCurveTo(103, 15.0, 104, 8.0, 97, 6.2);
+      s.bezierCurveTo(66, 2.0, 30, -3.6, 4, -6.8);
+      s.bezierCurveTo(-5.0, -7.8, -8.2, -3.2, -7.8, 1.4);
+      s.quadraticCurveTo(-6.8, 6.4, 0, 7.2);
+
+      const eye = new THREE.Path();
+      eye.absarc(92.5, 10.2, 1.75, 0, Math.PI * 2, true);
+      s.holes.push(eye);
+
+      const plateGeo = new THREE.ExtrudeGeometry(s, {
+        depth: 1.3,
+        bevelEnabled: true,
+        bevelThickness: 0.22,
+        bevelSize: 0.22,
+        bevelSegments: 2,
+        curveSegments: 28
+      });
+      plateGeo.rotateY(Math.PI / 2);
+      plateGeo.translate(1.3, 0, 0);
+      plateGeo.scale(0.001, 0.001, 0.001);
+      pivot.add(new THREE.Mesh(plateGeo, matSelectorSteel));
+
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(mm(7.4), mm(7.8), mm(1.6), 28), matSelectorSteel);
+      hub.rotation.z = Math.PI / 2;
+      hub.position.set(mm(1.2), 0, 0);
+
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(mm(5.0), mm(0.52), 8, 28), matSelectorSteel);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(mm(2.5), 0, 0);
+
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(mm(3.0), mm(3.4), mm(1.1), 18), matRivetSteel);
+      head.rotation.z = Math.PI / 2;
+      head.position.set(mm(2.95), 0, 0);
+      pivot.add(hub, ring, head);
+
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(mm(6.2), mm(1.3), mm(10.0)), matSelectorSteel);
+      ear.position.set(mm(4.5), mm(5.4), mm(8.2));
+      ear.rotation.z = -0.14;
+      pivot.add(ear);
+
+      return pivot;
+    }
+
+    // =========================================================================
+    // 机匣盖（去除粗斜切拼块，尾部连续曲面自然收口）
+    // =========================================================================
+    function buildDustCover() {
+      const group = new THREE.Group();
+      const nz = 120;
+      const nu = 56;
+      const thickness = mm(1.15);
+
+      function evalBodyPoint(t, u) {
+        const zMm = t * 257.0;
+        const noseTaper = 1.0 - 0.34 * (1.0 - smoothstep(0.0, 0.14, t));
+        const rearTaper = 1.0 - 0.16 * smoothstep(0.88, 1.0, t);
+        const bodyTaper = (0.88 + 0.12 * smoothstep(0.14, 0.85, t)) * rearTaper;
+        const halfBaseW = 17.4 * bodyTaper * noseTaper;
+
+        const noseDrop = 1.0 - smoothstep(0.0, 0.055, t);
+        const rearTaperY = smoothstep(230.0, 257.0, zMm);
+        const spinePeakY = (36.2 - 2.6 * (1.0 - smoothstep(0.14, 0.86, t)) - 1.5 * noseDrop) * (1 - rearTaperY)
+                         + 18.8 * rearTaperY;
+
+        let bottomY = 11.4;
+        if (u > 0) {
+          const portRise = smoothstep(10.0, 22.0, zMm) * (1.0 - smoothstep(96.0, 114.0, zMm));
+          bottomY = 11.4 + 15.6 * portRise;
+        }
+        bottomY += (1.0 - smoothstep(0.0, 0.15, t)) * 6.5;
+
+        const absU = Math.abs(u);
+        const signU = u < 0 ? -1 : 1;
+
+        let xNorm;
+        if (absU <= 0.38) {
+          const a = (absU / 0.38) * (Math.PI * 0.44);
+          xNorm = Math.sin(a) * 0.56;
+        } else {
+          const s = (absU - 0.38) / 0.62;
+          xNorm = 0.56 * Math.sin(Math.PI * 0.44) + s * (1.0 - 0.56 * Math.sin(Math.PI * 0.44));
+        }
+        const xMm = signU * halfBaseW * xNorm;
+
+        const archFactor = Math.pow(Math.cos(absU * Math.PI * 0.5), 1.32);
+        let yMm = bottomY + (spinePeakY - bottomY) * archFactor;
+
+        const inFluteBand = Math.exp(-Math.pow((absU - 0.31) / 0.065, 2));
+        const fluteFrontSeg = smoothstep(18, 28, zMm) * (1.0 - smoothstep(100, 110, zMm));
+        const fluteRearSeg = smoothstep(122, 132, zMm) * (1.0 - smoothstep(214, 224, zMm));
+        const fluteDepth = 1.15 * inFluteBand * (fluteFrontSeg + fluteRearSeg);
+        yMm -= fluteDepth;
+        xMm -= signU * fluteDepth * 0.35;
+
+        const ribMain = Math.exp(-Math.pow((zMm - 115.0) / 4.2, 2)) * (1.0 - smoothstep(0.75, 0.95, absU));
+        const ribFront = Math.exp(-Math.pow((zMm - 36.0) / 3.6, 2)) * (1.0 - smoothstep(0.65, 0.88, absU));
+        const ribLift = 1.25 * ribMain + 0.85 * ribFront;
+        yMm += ribLift * Math.cos(absU * Math.PI * 0.45);
+        xMm += signU * ribLift * Math.sin(absU * Math.PI * 0.45);
+
+        return new THREE.Vector3(mm(xMm), mm(yMm), mm(zMm));
+      }
+
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      const outerGrid = [];
+      const innerGrid = [];
+
+      for (let iz = 0; iz <= nz; iz++) {
+        const t = iz / nz;
+        const rowOut = [];
+        const rowIn = [];
+        for (let iu = 0; iu <= nu; iu++) {
+          const u = -1 + (2 * iu) / nu;
+          const p = evalBodyPoint(t, u);
+          rowOut.push(p);
+          rowIn.push(p.clone());
+        }
+        outerGrid.push(rowOut);
+        innerGrid.push(rowIn);
+      }
+
+      for (let iz = 0; iz <= nz; iz++) {
+        for (let iu = 0; iu <= nu; iu++) {
+          const pZ1 = outerGrid[Math.min(nz, iz + 1)][iu];
+          const pZ0 = outerGrid[Math.max(0, iz - 1)][iu];
+          const pU1 = outerGrid[iz][Math.min(nu, iu + 1)];
+          const pU0 = outerGrid[iz][Math.max(0, iu - 1)];
+          const dZ = new THREE.Vector3().subVectors(pZ1, pZ0);
+          const dU = new THREE.Vector3().subVectors(pU1, pU0);
+          const normal = new THREE.Vector3().crossVectors(dU, dZ).normalize();
+          if (normal.lengthSq() < 0.1) normal.set(0, 1, 0);
+          innerGrid[iz][iu].addScaledVector(normal, -thickness);
+        }
+      }
+
+      const stride = nu + 1;
+      const totalOuterVerts = (nz + 1) * stride;
+
+      for (let iz = 0; iz <= nz; iz++) {
+        for (let iu = 0; iu <= nu; iu++) {
+          const p = outerGrid[iz][iu];
+          positions.push(p.x, p.y, p.z);
+          uvs.push(iu / nu, iz / nz);
+        }
+      }
+      for (let iz = 0; iz <= nz; iz++) {
+        for (let iu = 0; iu <= nu; iu++) {
+          const p = innerGrid[iz][iu];
+          positions.push(p.x, p.y, p.z);
+          uvs.push(iu / nu, iz / nz);
+        }
+      }
+
+      for (let iz = 0; iz < nz; iz++) {
+        for (let iu = 0; iu < nu; iu++) {
+          const a = iz * stride + iu;
+          const b = a + 1;
+          const c = (iz + 1) * stride + iu;
+          const d = c + 1;
+          indices.push(a, b, d, a, d, c);
+
+          const ai = totalOuterVerts + a;
+          const bi = totalOuterVerts + b;
+          const ci = totalOuterVerts + c;
+          const di = totalOuterVerts + d;
+          indices.push(ai, di, bi, ai, ci, di);
+        }
+      }
+
+      for (let iz = 0; iz < nz; iz++) {
+        const lo0 = iz * stride;
+        const lo1 = (iz + 1) * stride;
+        const li0 = totalOuterVerts + lo0;
+        const li1 = totalOuterVerts + lo1;
+        indices.push(lo0, lo1, li1, lo0, li1, li0);
+
+        const ro0 = iz * stride + nu;
+        const ro1 = (iz + 1) * stride + nu;
+        const ri0 = totalOuterVerts + ro0;
+        const ri1 = totalOuterVerts + ro1;
+        indices.push(ro0, ri1, ro1, ro0, ri0, ri1);
+      }
+
+      for (let iu = 0; iu < nu; iu++) {
+        const fo0 = iu;
+        const fo1 = iu + 1;
+        const fi0 = totalOuterVerts + fo0;
+        const fi1 = totalOuterVerts + fo1;
+        indices.push(fo0, fi1, fo1, fo0, fi0, fi1);
+      }
+
+      const loftGeo = new THREE.BufferGeometry();
+      loftGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      loftGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      loftGeo.setIndex(indices);
+      loftGeo.computeVertexNormals();
+      group.add(new THREE.Mesh(loftGeo, matDustCoverSteel));
+
+      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(mm(2.1), mm(2.1), mm(24), 16), matDustCoverSteel);
+      hinge.rotation.z = Math.PI / 2;
+      hinge.position.set(0, mm(19.2), mm(2.2));
+      group.add(hinge);
+
+      return group;
+    }
+
+    // =========================================================================
+    // 枪机框与复进簧
+    // =========================================================================
+    function buildBoltCarrierGroup() {
+      const group = new THREE.Group();
+      group.position.set(0, 0, mm(18.0));
+
+      const carrierShape = new THREE.Shape();
+      carrierShape.moveTo(mm(-13.2), mm(2.6));
+      carrierShape.lineTo(mm(13.2),  mm(2.6));
+      carrierShape.lineTo(mm(13.2),  mm(8.8));
+      carrierShape.lineTo(mm(11.4),  mm(10.5));
+      carrierShape.lineTo(mm(11.4),  mm(18.0));
+      carrierShape.absarc(0, mm(18.0), mm(11.4), 0, Math.PI, false);
+      carrierShape.lineTo(mm(-11.4), mm(10.5));
+      carrierShape.lineTo(mm(-13.2), mm(8.8));
+      carrierShape.closePath();
+
+      const carrierGeo = new THREE.ExtrudeGeometry(carrierShape, {
+        depth: mm(104.0),
+        bevelEnabled: true,
+        bevelThickness: mm(0.8),
+        bevelSize: mm(0.6),
+        bevelSegments: 2,
+        curveSegments: 20
+      });
+      group.add(new THREE.Mesh(carrierGeo, matBoltCarrierChrome));
+
+      const boltHeadGroup = new THREE.Group();
+      boltHeadGroup.position.set(0, 0, mm(-6.0));
+      const boltCyl = new THREE.Mesh(new THREE.CylinderGeometry(mm(7.4), mm(7.4), mm(28.0), 20), matBoltCarrierChrome);
+      boltCyl.rotation.x = Math.PI / 2;
+      boltHeadGroup.add(boltCyl);
+      group.add(boltHeadGroup);
+
+      const handleCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(mm(10.5), mm(13.0), mm(24.0)),
+        new THREE.Vector3(mm(20.5), mm(14.2), mm(24.5)),
+        new THREE.Vector3(mm(28.5), mm(18.8), mm(26.0)),
+        new THREE.Vector3(mm(33.5), mm(25.2), mm(27.5))
+      ]);
+      const handleGeo = new THREE.TubeGeometry(handleCurve, 20, mm(3.4), 12, false);
+      const handleKnob = new THREE.Mesh(new THREE.SphereGeometry(mm(4.3), 16, 14), matBoltCarrierChrome);
+      handleKnob.position.set(mm(33.8), mm(25.6), mm(27.6));
+      group.add(new THREE.Mesh(handleGeo, matBoltCarrierChrome), handleKnob);
+
+      return { group, boltHeadGroup, restZ: mm(18.0) };
+    }
+
+    function buildRecoilSpringAssembly() {
+      const group = new THREE.Group();
+      const axisY = mm(15.2);
+      const springLenMm = 224.0;
+      const turns = 36;
+      const samples = turns * 12;
+      const pts = [];
+      for (let i = 0; i <= samples; i++) {
+        const u = i / samples;
+        const a = u * turns * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * mm(4.6), Math.sin(a) * mm(4.6), mm(u * springLenMm)));
+      }
+      const springMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), samples, mm(0.62), 6, false),
+        matSpringSteel
+      );
+      springMesh.position.set(0, axisY, mm(23.5));
+
+      const latchGroup = new THREE.Group();
+      latchGroup.position.set(0, axisY, mm(251.0));
+      const latchButton = new THREE.Mesh(new THREE.BoxGeometry(mm(6.6), mm(5.6), mm(8.0)), matRivetSteel);
+      latchButton.position.set(0, 0, mm(6.8));
+      latchGroup.add(latchButton);
+
+      group.add(springMesh, latchGroup);
+      return { group, springMesh, latchGroup, springBaseLenMm: springLenMm, latchRestZ: mm(251.0) };
+    }
+
+    // =========================================================================
+    // 原木手枪握把 + 扳机护圈/扳机 + 30发弧形弹匣
+    // =========================================================================
+    function buildGripTriggerAndMagazine() {
+      const group = new THREE.Group();
+
+      // 1. 原木手枪握把（位于机匣后下方 z ≈ 218mm, y ≈ -25mm 向后下倾斜）
+      const gripShape = new THREE.Shape();
+      gripShape.moveTo(mm(0), mm(0));
+      gripShape.lineTo(mm(26), mm(0));
+      gripShape.bezierCurveTo(mm(44), mm(-24), mm(62), mm(-58), mm(74), mm(-92));
+      gripShape.quadraticCurveTo(mm(76), mm(-98), mm(69), mm(-99));
+      gripShape.lineTo(mm(48), mm(-95));
+      gripShape.bezierCurveTo(mm(36), mm(-62), mm(18), mm(-30), mm(0), mm(-12));
+      gripShape.closePath();
+
+      const gripGeo = new THREE.ExtrudeGeometry(gripShape, {
+        depth: mm(25.0),
+        bevelEnabled: true,
+        bevelThickness: mm(2.4),
+        bevelSize: mm(2.2),
+        bevelSegments: 3
+      });
+      gripGeo.translate(0, 0, -mm(12.5));
+      gripGeo.rotateY(Math.PI / 2);
+      const gripMesh = new THREE.Mesh(gripGeo, matWood);
+      gripMesh.position.set(0, mm(-25.0), mm(218.0));
+      group.add(gripMesh);
+
+      // 握把底盖
+      const gripCap = new THREE.Mesh(new THREE.BoxGeometry(mm(29.0), mm(4.5), mm(28.0)), matReceiverBlack);
+      gripCap.position.set(0, mm(-117.5), mm(288.0));
+      gripCap.rotation.x = -0.34;
+      group.add(gripCap);
+
+      // 2. 扳机护圈与弯曲扳机
+      const guardCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, mm(-25.2), mm(152.0)),
+        new THREE.Vector3(0, mm(-42.0), mm(155.0)),
+        new THREE.Vector3(0, mm(-43.0), mm(186.0)),
+        new THREE.Vector3(0, mm(-25.2), mm(190.0))
+      ]);
+      for (const side of [-1, 1]) {
+        const guardSide = new THREE.Mesh(
+          new THREE.TubeGeometry(guardCurve, 24, mm(1.3), 8, false),
+          matReceiverBlack
+        );
+        guardSide.position.x = side * mm(8.2);
+        group.add(guardSide);
+      }
+      const guardBottom = new THREE.Mesh(new THREE.BoxGeometry(mm(17.6), mm(2.2), mm(32.0)), matReceiverBlack);
+      guardBottom.position.set(0, mm(-43.0), mm(170.5));
+      group.add(guardBottom);
+
+      const triggerShape = new THREE.Shape();
+      triggerShape.moveTo(0, 0);
+      triggerShape.quadraticCurveTo(mm(4.5), mm(-8.0), mm(1.5), mm(-16.5));
+      triggerShape.quadraticCurveTo(mm(-1.5), mm(-17.5), mm(-2.5), mm(-15.5));
+      triggerShape.quadraticCurveTo(mm(0.5), mm(-8.0), mm(-3.0), mm(-1.5));
+      triggerShape.closePath();
+
+      const triggerGeo = new THREE.ExtrudeGeometry(triggerShape, {
+        depth: mm(3.2),
+        bevelEnabled: true,
+        bevelThickness: mm(0.4),
+        bevelSize: mm(0.4),
+        bevelSegments: 2
+      });
+      triggerGeo.translate(0, 0, -mm(1.6));
+      triggerGeo.rotateY(Math.PI / 2);
+      const triggerMesh = new THREE.Mesh(triggerGeo, matSelectorSteel);
+      triggerMesh.position.set(0, mm(-18.5), mm(168.0));
+      group.add(triggerMesh);
+
+      // 3. 30 发弧形 AK 弹匣（位于弹匣井 z ≈ 50 ~ 108mm, y ≈ -25.5mm 向前下弯）
+      const magGroup = new THREE.Group();
+      const magCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, mm(-25.5), mm(78.0)),
+        new THREE.Vector3(0, mm(-75.0), mm(66.0)),
+        new THREE.Vector3(0, mm(-125.0), mm(44.0)),
+        new THREE.Vector3(0, mm(-172.0), mm(12.0))
+      ]);
+      const magSteps = 32;
+      for (let i = 0; i < magSteps; i++) {
+        const u = i / (magSteps - 1);
+        const pt = magCurve.getPoint(u);
+        const tan = magCurve.getTangent(u);
+        const w = mm(21.5) * (1 - 0.14 * u);
+        const d = mm(62.0) * (1 - 0.08 * u);
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(w, mm(6.8), d), matReceiverBlack);
+        seg.position.copy(pt);
+        seg.lookAt(pt.clone().add(tan));
+        seg.rotateX(Math.PI / 2);
+        magGroup.add(seg);
+      }
+      const magFloor = new THREE.Mesh(new THREE.BoxGeometry(mm(21.0), mm(5.5), mm(60.0)), matMilledTrunnion);
+      magFloor.position.set(0, mm(-174.0), mm(10.0));
+      magFloor.rotation.x = 0.52;
+      magGroup.add(magFloor);
+
+      group.add(magGroup);
+      return group;
+    }
+
+    // =========================================================================
+    // 枪身主体组装
+    // =========================================================================
+    function buildReceiverAssembly() {
+      const root = new THREE.Group();
+      const receiverGroup = new THREE.Group();
+
+      const wallT = mm(1.2);
+      const halfW = mm(17.5);
+      const innerHalfW = halfW - wallT;
+
+      const sideShape = new THREE.Shape();
+      sideShape.moveTo(mm(0), mm(11.5));
+      sideShape.lineTo(mm(258), mm(11.5));
+      sideShape.lineTo(mm(258), mm(-19.0));
+      sideShape.quadraticCurveTo(mm(258), mm(-25.5), mm(250), mm(-25.5));
+      sideShape.lineTo(mm(6), mm(-25.5));
+      sideShape.quadraticCurveTo(mm(0), mm(-25.5), mm(0), mm(-19.5));
+      sideShape.closePath();
+
+      const sideWallGeo = new THREE.ExtrudeGeometry(sideShape, {
+        depth: wallT,
+        bevelEnabled: true,
+        bevelThickness: mm(0.35),
+        bevelSize: mm(0.35),
+        bevelSegments: 2
+      });
+      sideWallGeo.rotateY(-Math.PI / 2);
+
+      const leftWall = new THREE.Mesh(sideWallGeo, matReceiverBlack);
+      leftWall.position.x = -innerHalfW;
+      const rightWall = new THREE.Mesh(sideWallGeo, matReceiverBlack);
+      rightWall.position.x = halfW;
+      receiverGroup.add(leftWall, rightWall);
+
+      const frontTrunnion = new THREE.Mesh(new THREE.BoxGeometry(mm(32.4), mm(34.5), mm(18)), matMilledTrunnion);
+      frontTrunnion.position.set(0, mm(-7.0), mm(9));
+      const barrelBore = new THREE.Mesh(new THREE.CylinderGeometry(mm(8.5), mm(8.5), mm(20), 20), matBoreDark);
+      barrelBore.rotation.x = Math.PI / 2;
+      barrelBore.position.set(0, 0, mm(8));
+      receiverGroup.add(frontTrunnion, barrelBore);
+
+      const rearTrunnion = new THREE.Mesh(new THREE.BoxGeometry(mm(32.2), mm(34.0), mm(44.0)), matMilledTrunnion);
+      rearTrunnion.position.set(0, mm(-6.8), mm(235.0));
+      receiverGroup.add(rearTrunnion);
+
+      const selectorPivot = buildAuthenticSelectorLever();
+      receiverGroup.add(selectorPivot);
+
+      const recoilSpring = buildRecoilSpringAssembly();
+      const boltCarrier = buildBoltCarrierGroup();
+
+      const dustCoverPivot = new THREE.Group();
+      dustCoverPivot.position.set(0, mm(12.0), 0);
+      const dustCover = buildDustCover();
+      dustCover.position.set(0, mm(-12.0), 0);
+      dustCoverPivot.add(dustCover);
+
+      root.add(
+        receiverGroup,
+        recoilSpring.group,
+        boltCarrier.group,
+        dustCoverPivot,
+        buildGripTriggerAndMagazine()
+      );
+      return { root, recoilSpring, boltCarrier, dustCoverPivot, selectorPivot };
+    }
+
+    const rifle = buildReceiverAssembly();
+    scene.add(rifle.root);
+
+    let coverOpen = false;
+    let openProgress = 0.0;
+    let safeMode = false;
+    let boltLockedBack = false;
+    let boltTravel = 0.0;
+
+    const btnSel = document.getElementById("btn-selector");
+    btnSel.addEventListener("click", () => {
+      safeMode = !safeMode;
+      btnSel.classList.toggle("active", !safeMode);
+      if (safeMode) boltLockedBack = false;
+    });
+
+    const btnBolt = document.getElementById("btn-bolt");
+    btnBolt.addEventListener("click", () => {
+      if (safeMode) { safeMode = false; btnSel.classList.add("active"); }
+      boltLockedBack = !boltLockedBack;
+      btnBolt.classList.toggle("active", boltLockedBack);
+    });
+
+    document.getElementById("btn-cover").addEventListener("click", (e) => {
+      coverOpen = !coverOpen;
+      e.target.classList.toggle("active", coverOpen);
+    });
+
+    function moveCamTo(pos, target) {
+      camera.position.set(...pos);
+      controls.target.set(...target);
+    }
+
+    document.getElementById("btn-right").addEventListener("click", () => {
+      moveCamTo([0.21, 0.02, 0.145], [0, -0.01, 0.145]);
+    });
+    document.getElementById("btn-full").addEventListener("click", () => {
+      moveCamTo([0.42, 0.04, 0.13], [0, -0.04, 0.13]);
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      openProgress = THREE.MathUtils.lerp(openProgress, coverOpen ? 1.0 : 0.0, 0.09);
+      const pressMm = Math.sin(Math.min(1, openProgress / 0.35) * Math.PI * 0.5) * 5.5;
+      rifle.recoilSpring.latchGroup.position.z = rifle.recoilSpring.latchRestZ - mm(pressMm);
+      rifle.dustCoverPivot.rotation.x = -0.62 * smoothstep(0.22, 1.0, openProgress);
+
+      rifle.selectorPivot.rotation.x = THREE.MathUtils.lerp(
+        rifle.selectorPivot.rotation.x,
+        safeMode ? 0.15 : -0.05,
+        0.15
+      );
+
+      boltTravel = THREE.MathUtils.lerp(boltTravel, boltLockedBack ? 1.0 : 0.0, 0.12);
+      const travelMm = boltTravel * 78.0;
+      rifle.boltCarrier.group.position.z = rifle.boltCarrier.restZ + mm(travelMm);
+      rifle.boltCarrier.boltHeadGroup.rotation.z = smoothstep(0.0, 0.22, boltTravel) * 0.6;
+
+      rifle.recoilSpring.springMesh.scale.z =
+        (rifle.recoilSpring.springBaseLenMm - Math.max(pressMm, travelMm * 0.85)) /
+        rifle.recoilSpring.springBaseLenMm;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
