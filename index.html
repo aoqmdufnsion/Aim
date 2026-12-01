@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AKM 真枪比例建模 - 阶段 1 完整版（含机匣盖下复进簧组件）</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #12161d;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+      color: #f1f5f9;
+    }
+    #app { position: fixed; inset: 0; }
+    #hud {
+      position: fixed; top: 14px; left: 14px;
+      background: rgba(15, 21, 30, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+      padding: 12px 16px;
+      border-radius: 10px;
+      max-width: 380px;
+      pointer-events: none;
+    }
+    #hud h1 { font-size: 15px; color: #38bdf8; margin-bottom: 4px; }
+    #hud p { font-size: 12px; color: #cbd5e1; line-height: 1.55; }
+    #controls {
+      position: fixed; top: 14px; right: 14px;
+      display: flex; flex-direction: column; gap: 8px;
+      z-index: 10;
+    }
+    .btn {
+      background: rgba(24, 34, 48, 0.92);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn.active { background: #0284c7; border-color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="hud">
+    <h1>阶段 1 完整版：冲压机匣 + 机匣盖 + 复进簧组件</h1>
+    <p>
+      • 42圈实体螺旋复进簧（Spring Steel）+ 双段伸缩导杆 + 止推垫片<br/>
+      • 尾座方形锁扣卡笋：盖合时自动弹出穿过机匣盖尾部方孔锁死<br/>
+      • 点击“揭开机匣盖”可观察按钮前缩压缩弹簧 → 解锁掀盖全过程<br/>
+      • 136 截面冲压机匣盖 + 冲压U型机匣与尾耳轴枪托座
+    </p>
+  </div>
+  <div id="controls">
+    <button class="btn active" id="btn-cover">揭开 / 盖上机匣盖（观察弹簧）</button>
+    <button class="btn" id="btn-spring-view">特写机匣盖下复进簧组件</button>
+    <button class="btn" id="btn-cover-only">仅看机匣盖（对照实物图）</button>
+    <button class="btn" id="btn-rear">查看尾部（锁扣方孔与按钮）</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x141922);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.005, 10);
+    camera.position.set(0.20, 0.13, 0.34);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
+    document.getElementById("app").appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 1.0;
+
+    const keyLight = new THREE.DirectionalLight(0xfffbeb, 2.3);
+    keyLight.position.set(1.1, 2.2, 1.4);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 1.15);
+    fillLight.position.set(-1.5, 0.9, -1.1);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.75);
+    rimLight.position.set(0.3, -1.2, 0.8);
+    scene.add(rimLight);
+
+    const grid = new THREE.GridHelper(0.6, 60, 0x38bdf8, 0x263244);
+    grid.position.set(0, -0.055, 0.13);
+    scene.add(grid);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.008, 0.13);
+    controls.enableDamping = true;
+    controls.minDistance = 0.06;
+    controls.maxDistance = 0.9;
+
+    // ---------------- 程序化钢材法线/微凹凸贴图 ----------------
+    function createStampedSteelMaps() {
+      const cBump = document.createElement("canvas");
+      cBump.width = 512; cBump.height = 512;
+      const ctx = cBump.getContext("2d");
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 1600; i++) {
+        const y = Math.random() * 512;
+        const v = 115 + Math.floor(Math.random() * 26);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(0, y, 512, 1);
+      }
+      for (let i = 0; i < 4500; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const v = 112 + Math.floor(Math.random() * 32);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+      const tex = new THREE.CanvasTexture(cBump);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      return tex;
+    }
+
+    const steelBump = createStampedSteelMaps();
+
+    const matReceiverBlack = new THREE.MeshStandardMaterial({
+      color: 0x232830,
+      metalness: 0.86,
+      roughness: 0.34,
+      bumpMap: steelBump,
+      bumpScale: 0.00035
+    });
+
+    const matDustCoverSteel = new THREE.MeshStandardMaterial({
+      color: 0x2a303a,
+      metalness: 0.88,
+      roughness: 0.27,
+      bumpMap: steelBump,
+      bumpScale: 0.00032
+    });
+
+    const matMilledTrunnion = new THREE.MeshStandardMaterial({
+      color: 0x4b5563,
+      metalness: 0.92,
+      roughness: 0.24,
+      bumpMap: steelBump,
+      bumpScale: 0.00025
+    });
+
+    const matRivetSteel = new THREE.MeshStandardMaterial({
+      color: 0x8894a6,
+      metalness: 0.95,
+      roughness: 0.18
+    });
+
+    // 弹簧钢材质（磷化暗灰高弹性钢丝光泽）
+    const matSpringSteel = new THREE.MeshStandardMaterial({
+      color: 0x5d6775,
+      metalness: 0.94,
+      roughness: 0.22
+    });
+
+    const mm = (v) => v * 0.001;
+    const smoothstep = (e0, e1, x) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+
+    // =========================================================================
+    // 真实 AK 复进簧组件 (Recoil Spring Assembly: z = 18mm -> 260mm, y = 16.5mm)
+    // 包含：前导杆球头 + 止推圆盘垫片 + 42圈实体螺旋弹簧 + 后伸缩导杆 + 尾座锁扣按钮
+    // =========================================================================
+    function buildRecoilSpringAssembly() {
+      const group = new THREE.Group();
+      const axisY = mm(16.2); // 位于机匣盖拱顶正下方、机匣导轨上方
+
+      // 1. 伸缩导杆前段 (Front Guide Rod, z: 18mm -> 150mm, 直径 4.2mm)
+      const frontRod = new THREE.Mesh(
+        new THREE.CylinderGeometry(mm(2.1), mm(2.1), mm(132), 14),
+        matRivetSteel
+      );
+      frontRod.rotation.x = Math.PI / 2;
+      frontRod.position.set(0, axisY, mm(84));
+      group.add(frontRod);
+
+      // 前端球头止推端 (插入枪机框尾孔的定位球头 + 弹簧前止推垫片)
+      const frontTip = new THREE.Mesh(
+        new THREE.SphereGeometry(mm(3.4), 14, 14),
+        matRivetSteel
+      );
+      frontTip.position.set(0, axisY, mm(18));
+
+      const frontWasher = new THREE.Mesh(
+        new THREE.CylinderGeometry(mm(5.4), mm(5.4), mm(1.8), 18),
+        matMilledTrunnion
+      );
+      frontWasher.rotation.x = Math.PI / 2;
+      frontWasher.position.set(0, axisY, mm(22.5));
+      group.add(frontTip, frontWasher);
+
+      // 2. 伸缩导杆后段套管 (Rear Telescoping Guide Tube, z: 132mm -> 252mm, 直径 5.6mm)
+      const rearTube = new THREE.Mesh(
+        new THREE.CylinderGeometry(mm(2.8), mm(2.8), mm(120), 16),
+        matMilledTrunnion
+      );
+      rearTube.rotation.x = Math.PI / 2;
+      rearTube.position.set(0, axisY, mm(192));
+      group.add(rearTube);
+
+      // 3. 实体螺旋复进簧 (Helical Recoil Spring: z: 23.5mm -> 247.5mm, 共 42 圈)
+      // 设定局部坐标系 z ∈ [0, 1]（0=前端固定垫片处, 1=后端尾座受力处），后续改 scale.z 即可真实压缩弹簧！
+      const springLenMm = 224.0;
+      const coilRadius = mm(4.65);  // 弹簧中径 9.3mm（严格适配机匣盖拱顶内腔）
+      const wireRadius = mm(0.62);  // 钢丝直径 1.24mm
+      const turns = 42;
+      const samples = turns * 14;
+
+      const helixPoints = [];
+      for (let i = 0; i <= samples; i++) {
+        const u = i / samples; // 0 -> 1
+        const angle = u * turns * Math.PI * 2;
+        // 两端各 1.5 圈并紧磨平（真枪弹簧端圈特征）
+        const endCompress = smoothstep(0.0, 0.04, u) * (1.0 - smoothstep(0.96, 1.0, u));
+        const zLocal = mm(u * springLenMm);
+        const r = coilRadius * (0.94 + 0.06 * endCompress);
+        helixPoints.push(new THREE.Vector3(Math.cos(angle) * r, Math.sin(angle) * r, zLocal));
+      }
+
+      const helixCurve = new THREE.CatmullRomCurve3(helixPoints);
+      const springGeo = new THREE.TubeGeometry(helixCurve, samples, wireRadius, 7, false);
+      const springMesh = new THREE.Mesh(springGeo, matSpringSteel);
+      springMesh.position.set(0, axisY, mm(23.5));
+      group.add(springMesh);
+
+      // 4. 尾座锁扣滑块与方形凸耳按钮 (Rear Retainer Block & Square Latch Button)
+      // 平时受弹簧推力位于 z = 252mm，方形锁扣凸耳穿过机匣盖尾部的方孔露出来！
+      const latchGroup = new THREE.Group();
+      latchGroup.position.set(0, axisY, mm(252.0));
+
+      // 弹簧后止推法兰盘
+      const rearFlange = new THREE.Mesh(
+        new THREE.CylinderGeometry(mm(5.6), mm(5.6), mm(2.2), 18),
+        matMilledTrunnion
+      );
+      rearFlange.rotation.x = Math.PI / 2;
+      rearFlange.position.set(0, 0, mm(-3.5));
+
+      // 滑块主体（下端插入尾耳轴槽）
+      const sliderBlock = new THREE.Mesh(
+        new THREE.BoxGeometry(mm(11.5), mm(12.5), mm(8.5)),
+        matMilledTrunnion
+      );
+      sliderBlock.position.set(0, mm(-3.2), mm(1.0));
+
+      // 方形锁扣凸耳按钮（宽 7.4mm, 高 6.6mm，正好穿过机匣盖尾部的 8.2x7.0mm 方孔！）
+      const latchButton = new THREE.Mesh(
+        new THREE.BoxGeometry(mm(7.4), mm(6.6), mm(7.5)),
+        matRivetSteel
+      );
+      latchButton.position.set(0, mm(-0.5), mm(6.8));
+
+      latchGroup.add(rearFlange, sliderBlock, latchButton);
+      group.add(latchGroup);
+
+      return {
+        group,
+        springMesh,
+        latchGroup,
+        springBaseLenMm: springLenMm,
+        latchRestZ: mm(252.0)
+      };
+    }
+
+    // =========================================================================
+    // 136 截面放样冲压机匣盖 (Lofted Stamped Dust Cover)
+    // =========================================================================
+    function buildPhotoAccurateDustCover() {
+      const group = new THREE.Group();
+
+      const zEnd = mm(258);
+      const nz = 136;
+      const nu = 56;
+      const thickness = mm(1.15);
+
+      function evalSurfacePoint(t, u) {
+        const zMm = t * 258.0;
+
+        const noseTaper = 1.0 - 0.36 * (1.0 - smoothstep(0.0, 0.14, t));
+        const bodyTaper = 0.88 + 0.12 * smoothstep(0.14, 0.92, t);
+        const halfBaseW = 17.6 * bodyTaper * noseTaper;
+
+        const rearSlopeDrop = smoothstep(0.90, 1.0, t);
+        const noseDrop      = 1.0 - smoothstep(0.0, 0.05, t);
+        const spinePeakY    = 36.2 - 3.2 * (1.0 - smoothstep(0.12, 0.85, t)) - 15.5 * rearSlopeDrop - 1.5 * noseDrop;
+
+        let bottomY = 11.4;
+        if (u > 0) {
+          const portRise = smoothstep(10.0, 26.0, zMm) * (1.0 - smoothstep(92.0, 114.0, zMm));
+          bottomY = 11.4 + 13.8 * portRise;
+        }
+        const frontCheekLift = (1.0 - smoothstep(0.0, 0.15, t)) * 6.5;
+        bottomY += frontCheekLift;
+
+        const absU = Math.abs(u);
+        const signU = u < 0 ? -1 : 1;
+
+        let xNorm;
+        if (absU <= 0.38) {
+          const a = (absU / 0.38) * (Math.PI * 0.44);
+          xNorm = Math.sin(a) * 0.56;
+        } else {
+          const s = (absU - 0.38) / 0.62;
+          xNorm = 0.56 * Math.sin(Math.PI * 0.44) + s * (1.0 - 0.56 * Math.sin(Math.PI * 0.44));
+        }
+        const lipFlare = smoothstep(0.88, 1.0, absU) * 0.65;
+        let xMm = signU * (halfBaseW * xNorm + lipFlare);
+
+        const archFactor = Math.pow(Math.cos(absU * Math.PI * 0.5), 1.32);
+        let yMm = bottomY + (spinePeakY - bottomY) * archFactor;
+
+        const inFluteBand = Math.exp(-Math.pow((absU - 0.31) / 0.065, 2));
+        const fluteFrontSeg = smoothstep(18, 28, zMm) * (1.0 - smoothstep(100, 110, zMm));
+        const fluteRearSeg  = smoothstep(122, 132, zMm) * (1.0 - smoothstep(214, 224, zMm));
+        const fluteDepth = 1.15 * inFluteBand * (fluteFrontSeg + fluteRearSeg) * (1.0 - rearSlopeDrop);
+        yMm -= fluteDepth;
+        xMm -= signU * fluteDepth * 0.35;
+
+        const ribMain  = Math.exp(-Math.pow((zMm - 115.0) / 4.2, 2)) * (1.0 - smoothstep(0.75, 0.95, absU));
+        const ribFront = Math.exp(-Math.pow((zMm - 36.0) / 3.6, 2)) * (1.0 - smoothstep(0.65, 0.88, absU));
+        const ribLift  = 1.25 * ribMain + 0.85 * ribFront;
+        yMm += ribLift * Math.cos(absU * Math.PI * 0.45);
+        xMm += signU * ribLift * Math.sin(absU * Math.PI * 0.45);
+
+        const rearBoss = Math.exp(-Math.pow((zMm - 234.0) / 5.5, 2)) * (1.0 - smoothstep(0.55, 0.85, absU));
+        yMm += 1.0 * rearBoss;
+        xMm += signU * 0.7 * rearBoss;
+
+        return new THREE.Vector3(mm(xMm), mm(yMm), mm(zMm));
+      }
+
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      const outerGrid = [];
+      const innerGrid = [];
+
+      for (let iz = 0; iz <= nz; iz++) {
+        const t = iz / nz;
+        const rowOut = [];
+        const rowIn = [];
+        for (let iu = 0; iu <= nu; iu++) {
+          const u = -1 + (2 * iu) / nu;
+          const p = evalSurfacePoint(t, u);
+          rowOut.push(p);
+          rowIn.push(p.clone());
+        }
+        outerGrid.push(rowOut);
+        innerGrid.push(rowIn);
+      }
+
+      for (let iz = 0; iz <= nz; iz++) {
+        for (let iu = 0; iu <= nu; iu++) {
+          const p0 = outerGrid[iz][iu];
+          const pZ1 = outerGrid[Math.min(nz, iz + 1)][iu];
+          const pZ0 = outerGrid[Math.max(0, iz - 1)][iu];
+          const pU1 = outerGrid[iz][Math.min(nu, iu + 1)];
+          const pU0 = outerGrid[iz][Math.max(0, iu - 1)];
+          const dZ = new THREE.Vector3().subVectors(pZ1, pZ0);
+          const dU = new THREE.Vector3().subVectors(pU1, pU0);
+          const normal = new THREE.Vector3().crossVectors(dU, dZ).normalize();
+          if (normal.lengthSq() < 0.1) normal.set(0, 1, 0);
+          innerGrid[iz][iu].addScaledVector(normal, -thickness);
+        }
+      }
+
+      const stride = nu + 1;
+      const totalOuterVerts = (nz + 1) * stride;
+
+      for (let iz = 0; iz <= nz; iz++) {
+        for (let iu = 0; iu <= nu; iu++) {
+          const p = outerGrid[iz][iu];
+          positions.push(p.x, p.y, p.z);
+          uvs.push(iu / nu, iz / nz);
+        }
+      }
+      for (let iz = 0; iz <= nz; iz++) {
+        for (let iu = 0; iu <= nu; iu++) {
+          const p = innerGrid[iz][iu];
+          positions.push(p.x, p.y, p.z);
+          uvs.push(iu / nu, iz / nz);
+        }
+      }
+
+      for (let iz = 0; iz < nz; iz++) {
+        for (let iu = 0; iu < nu; iu++) {
+          const a = iz * stride + iu;
+          const b = a + 1;
+          const c = (iz + 1) * stride + iu;
+          const d = c + 1;
+          indices.push(a, b, d, a, d, c);
+        }
+      }
+
+      for (let iz = 0; iz < nz; iz++) {
+        for (let iu = 0; iu < nu; iu++) {
+          const a = totalOuterVerts + iz * stride + iu;
+          const b = a + 1;
+          const c = totalOuterVerts + (iz + 1) * stride + iu;
+          const d = c + 1;
+          indices.push(a, d, b, a, c, d);
+        }
+      }
+
+      for (let iz = 0; iz < nz; iz++) {
+        const lo0 = iz * stride;
+        const lo1 = (iz + 1) * stride;
+        const li0 = totalOuterVerts + lo0;
+        const li1 = totalOuterVerts + lo1;
+        indices.push(lo0, lo1, li1, lo0, li1, li0);
+
+        const ro0 = iz * stride + nu;
+        const ro1 = (iz + 1) * stride + nu;
+        const ri0 = totalOuterVerts + ro0;
+        const ri1 = totalOuterVerts + ro1;
+        indices.push(ro0, ri1, ro1, ro0, ri0, ri1);
+      }
+
+      for (let iu = 0; iu < nu; iu++) {
+        const fo0 = iu;
+        const fo1 = iu + 1;
+        const fi0 = totalOuterVerts + fo0;
+        const fi1 = totalOuterVerts + fo1;
+        indices.push(fo0, fi1, fo1, fo0, fi0, fi1);
+      }
+
+      const rearEndShape = new THREE.Shape();
+      const firstP = outerGrid[nz][0];
+      rearEndShape.moveTo(firstP.x, firstP.y);
+      for (let iu = 1; iu <= nu; iu++) {
+        const p = outerGrid[nz][iu];
+        rearEndShape.lineTo(p.x, p.y);
+      }
+      rearEndShape.closePath();
+
+      const sqHole = new THREE.Path();
+      sqHole.moveTo(mm(-4.2), mm(12.2));
+      sqHole.lineTo(mm(4.2),  mm(12.2));
+      sqHole.lineTo(mm(4.2),  mm(19.4));
+      sqHole.lineTo(mm(-4.2), mm(19.4));
+      sqHole.closePath();
+      rearEndShape.holes.push(sqHole);
+
+      const rearCapGeo = new THREE.ExtrudeGeometry(rearEndShape, {
+        depth: mm(1.4),
+        bevelEnabled: true,
+        bevelThickness: mm(0.45),
+        bevelSize: mm(0.4),
+        bevelSegments: 3
+      });
+      rearCapGeo.translate(0, 0, -mm(1.4));
+      const rearCapMesh = new THREE.Mesh(rearCapGeo, matDustCoverSteel);
+      rearCapMesh.position.set(0, mm(0.4), zEnd);
+      rearCapMesh.rotation.x = -0.32;
+      group.add(rearCapMesh);
+
+      const loftGeo = new THREE.BufferGeometry();
+      loftGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      loftGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      loftGeo.setIndex(indices);
+      loftGeo.computeVertexNormals();
+
+      const loftMesh = new THREE.Mesh(loftGeo, matDustCoverSteel);
+      group.add(loftMesh);
+
+      return group;
+    }
+
+    // ---------------------------------------------------------
+    // 阶段 1 完整装配
+    // ---------------------------------------------------------
+    function buildStage1Assembly() {
+      const root = new THREE.Group();
+      const receiverGroup = new THREE.Group();
+
+      const wallT = mm(1.2);
+      const halfW = mm(17.5);
+      const innerHalfW = halfW - wallT;
+
+      function makeSideWallShape() {
+        const s = new THREE.Shape();
+        s.moveTo(mm(0),   mm(11.5));
+        s.lineTo(mm(258), mm(11.5));
+        s.lineTo(mm(258), mm(-19.0));
+        s.quadraticCurveTo(mm(258), mm(-25.5), mm(250), mm(-25.5));
+        s.lineTo(mm(6),   mm(-25.5));
+        s.quadraticCurveTo(mm(0),   mm(-25.5), mm(0),   mm(-19.5));
+        s.closePath();
+
+        const triggerHole = new THREE.Path();
+        triggerHole.absarc(mm(166), mm(-16.5), mm(2.5), 0, Math.PI * 2, true);
+        s.holes.push(triggerHole);
+
+        const hammerHole = new THREE.Path();
+        hammerHole.absarc(mm(132), mm(-11.5), mm(2.5), 0, Math.PI * 2, true);
+        s.holes.push(hammerHole);
+
+        return s;
+      }
+
+      const sideWallGeo = new THREE.ExtrudeGeometry(makeSideWallShape(), {
+        depth: wallT,
+        bevelEnabled: true,
+        bevelThickness: mm(0.35),
+        bevelSize: mm(0.35),
+        bevelSegments: 2,
+        curveSegments: 20
+      });
+      sideWallGeo.rotateY(-Math.PI / 2);
+
+      const leftWall = new THREE.Mesh(sideWallGeo, matReceiverBlack);
+      leftWall.position.x = -innerHalfW;
+      const rightWall = new THREE.Mesh(sideWallGeo, matReceiverBlack);
+      rightWall.position.x = halfW;
+      receiverGroup.add(leftWall, rightWall);
+
+      const bottomFront = new THREE.Mesh(new THREE.BoxGeometry(mm(33.4), wallT, mm(42)), matReceiverBlack);
+      bottomFront.position.set(0, mm(-24.9), mm(21));
+      receiverGroup.add(bottomFront);
+
+      for (const side of [-1, 1]) {
+        const magLip = new THREE.Mesh(new THREE.BoxGeometry(mm(2.2), mm(2.6), mm(66)), matReceiverBlack);
+        magLip.position.set(side * mm(15.8), mm(-24.5), mm(75));
+        receiverGroup.add(magLip);
+      }
+
+      const botRearShape = new THREE.Shape();
+      botRearShape.moveTo(mm(-16.7), mm(108));
+      botRearShape.lineTo(mm(16.7),  mm(108));
+      botRearShape.lineTo(mm(16.7),  mm(252));
+      botRearShape.lineTo(mm(-16.7), mm(252));
+      botRearShape.closePath();
+
+      const triggerSlot = new THREE.Path();
+      triggerSlot.moveTo(mm(-3.2), mm(156));
+      triggerSlot.lineTo(mm(3.2),  mm(156));
+      triggerSlot.lineTo(mm(3.2),  mm(184));
+      triggerSlot.lineTo(mm(-3.2), mm(184));
+      triggerSlot.closePath();
+      botRearShape.holes.push(triggerSlot);
+
+      const botRearGeo = new THREE.ExtrudeGeometry(botRearShape, {
+        depth: wallT,
+        bevelEnabled: true,
+        bevelThickness: mm(0.25),
+        bevelSize: mm(0.25),
+        bevelSegments: 2
+      });
+      botRearGeo.rotateX(Math.PI / 2);
+      const bottomRear = new THREE.Mesh(botRearGeo, matReceiverBlack);
+      bottomRear.position.set(0, mm(-24.3), 0);
+      receiverGroup.add(bottomRear);
+
+      for (const side of [-1, 1]) {
+        const topRail = new THREE.Mesh(new THREE.BoxGeometry(mm(3.6), mm(1.4), mm(215)), matMilledTrunnion);
+        topRail.position.set(side * mm(14.6), mm(10.6), mm(142));
+        const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(mm(3.2), mm(1.5), mm(155)), matMilledTrunnion);
+        lowerRail.position.set(side * mm(14.8), mm(1.2), mm(145));
+        receiverGroup.add(topRail, lowerRail);
+      }
+
+      // 两侧椭圆冲压弹匣定位凹槽
+      const dimpleShape = new THREE.Shape();
+      dimpleShape.absellipse(0, 0, mm(19), mm(5.2), 0, Math.PI * 2, false, 0);
+      const dimpleOuterGeo = new THREE.ExtrudeGeometry(dimpleShape, {
+        depth: mm(1.1),
+        bevelEnabled: true,
+        bevelThickness: mm(0.9),
+        bevelSize: mm(1.1),
+        bevelSegments: 4,
+        curveSegments: 28
+      });
+      dimpleOuterGeo.rotateY(Math.PI / 2);
+
+      for (const side of [-1, 1]) {
+        const dimpleRim = new THREE.Mesh(dimpleOuterGeo, matReceiverBlack);
+        dimpleRim.position.set(side * mm(16.6), mm(-12.5), mm(75));
+        const dimplePit = new THREE.Mesh(dimpleOuterGeo, matMilledTrunnion);
+        dimplePit.scale.set(0.7, 0.72, 0.82);
+        dimplePit.position.set(side * mm(16.2), mm(-12.5), mm(75));
+        receiverGroup.add(dimpleRim, dimplePit);
+      }
+
+      // 右侧快慢机限位凹槽
+      const notchGeo = new THREE.SphereGeometry(mm(2.2), 14, 14);
+      notchGeo.scale(0.45, 1.35, 0.65);
+      for (const ny of [mm(-1.5), mm(-11.0)]) {
+        const notch = new THREE.Mesh(notchGeo, matMilledTrunnion);
+        notch.position.set(mm(17.3), ny, mm(114));
+        const tick = new THREE.Mesh(new THREE.BoxGeometry(mm(0.5), mm(1.1), mm(6.5)), matRivetSteel);
+        tick.position.set(mm(17.55), ny, mm(108));
+        receiverGroup.add(notch, tick);
+      }
+
+      // 前耳轴与铆钉阵列
+      const frontTrunnion = new THREE.Mesh(new THREE.BoxGeometry(mm(32.4), mm(34.5), mm(38)), matMilledTrunnion);
+      frontTrunnion.position.set(0, mm(-7.0), mm(19));
+      const barrelBoreRing = new THREE.Mesh(new THREE.TorusGeometry(mm(11.5), mm(1.6), 12, 28), matReceiverBlack);
+      barrelBoreRing.position.set(0, 0, mm(0.2));
+      receiverGroup.add(frontTrunnion, barrelBoreRing);
+
+      function addRivet(x, y, z, radiusMm = 2.1, heightMm = 1.2) {
+        const rGeo = new THREE.SphereGeometry(mm(radiusMm), 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
+        rGeo.scale(1, heightMm / radiusMm, 1);
+        const m = new THREE.Mesh(rGeo, matRivetSteel);
+        m.position.set(x, y, z);
+        m.rotation.z = x > 0 ? -Math.PI / 2 : Math.PI / 2;
+        receiverGroup.add(m);
+      }
+
+      for (const side of [-1, 1]) {
+        const xR = side * mm(17.55);
+        addRivet(xR, mm(6.8), mm(9.5),  2.1, 1.1);
+        addRivet(xR, mm(6.8), mm(21.5), 2.1, 1.1);
+        addRivet(xR, mm(6.8), mm(33.5), 2.1, 1.1);
+        addRivet(xR, mm(-18.5), mm(10.5), 2.1, 1.1);
+        addRivet(xR, mm(-17.8), mm(23.5), 2.8, 1.5);
+        addRivet(xR, mm(-19.2), mm(34.5), 2.0, 1.0);
+        addRivet(xR, mm(-20.8), mm(112.0), 2.3, 1.2);
+        addRivet(xR, mm(5.5), mm(224.0), 2.2, 1.2);
+        addRivet(xR, mm(5.5), mm(244.0), 2.2, 1.2);
+      }
+
+      for (const [pz, py] of [[mm(166), mm(-16.5)], [mm(132), mm(-11.5)]]) {
+        const axisPin = new THREE.Mesh(new THREE.CylinderGeometry(mm(2.45), mm(2.45), mm(36.6), 16), matRivetSteel);
+        axisPin.rotation.z = Math.PI / 2;
+        axisPin.position.set(0, py, pz);
+        receiverGroup.add(axisPin);
+      }
+
+      // 枪托连接座 / 尾耳轴与上尾舌
+      const rearTrunnionGroup = new THREE.Group();
+      const rtBlock = new THREE.Mesh(new THREE.BoxGeometry(mm(32.2), mm(34.0), mm(45.5)), matMilledTrunnion);
+      rtBlock.position.set(0, mm(-6.8), mm(234.8));
+      const stockSocket = new THREE.Mesh(new THREE.BoxGeometry(mm(22.0), mm(24.0), mm(12.0)), matReceiverBlack);
+      stockSocket.position.set(0, mm(-8.5), mm(252.5));
+      // 尾耳轴燕尾卡槽（复进簧尾座就卡在这个槽里）
+      const guideSlotBase = new THREE.Mesh(new THREE.BoxGeometry(mm(15.0), mm(6.0), mm(12.0)), matMilledTrunnion);
+      guideSlotBase.position.set(0, mm(10.5), mm(251.5));
+      rearTrunnionGroup.add(rtBlock, stockSocket, guideSlotBase);
+
+      const tangShape = new THREE.Shape();
+      tangShape.moveTo(mm(-7.5), mm(255));
+      tangShape.lineTo(mm(7.5),  mm(255));
+      tangShape.lineTo(mm(6.5),  mm(294));
+      tangShape.quadraticCurveTo(0, mm(298), mm(-6.5), mm(294));
+      tangShape.closePath();
+      for (const hz of [mm(268), mm(286)]) {
+        const screwHole = new THREE.Path();
+        screwHole.absarc(0, hz, mm(2.3), 0, Math.PI * 2, true);
+        tangShape.holes.push(screwHole);
+      }
+      const tangGeo = new THREE.ExtrudeGeometry(tangShape, {
+        depth: mm(3.2),
+        bevelEnabled: true,
+        bevelThickness: mm(0.5),
+        bevelSize: mm(0.5),
+        bevelSegments: 2
+      });
+      tangGeo.rotateX(Math.PI / 2);
+      const upperTang = new THREE.Mesh(tangGeo, matReceiverBlack);
+      upperTang.position.set(0, mm(11.6), 0);
+      upperTang.rotation.x = 0.085;
+      rearTrunnionGroup.add(upperTang);
+
+      // 机匣盖下方真实复进簧组件
+      const recoilSpring = buildRecoilSpringAssembly();
+
+      // 精修机匣盖挂入转轴
+      const dustCoverPivot = new THREE.Group();
+      dustCoverPivot.position.set(0, mm(12.0), 0);
+      const dustCover = buildPhotoAccurateDustCover();
+      dustCover.position.set(0, mm(-12.0), 0);
+      dustCoverPivot.add(dustCover);
+
+      root.add(receiverGroup, rearTrunnionGroup, recoilSpring.group, dustCoverPivot);
+
+      return { root, receiverGroup, rearTrunnionGroup, recoilSpring, dustCoverPivot };
+    }
+
+    const stage1 = buildStage1Assembly();
+    scene.add(stage1.root);
+
+    // ---------------- 交互与真实按压解锁掀盖动画 ----------------
+    // 默认先让机匣盖处于半掀开状态（或点击一键切换），方便你第一眼就能看到盖子下面的螺旋复进簧！
+    let coverOpen = true;
+    let openProgress = 1.0; // 0 = 完全盖紧锁死, 1 = 按钮压缩后完全掀开
+    let coverOnly = false;
+
+    document.getElementById("btn-cover").addEventListener("click", (e) => {
+      coverOpen = !coverOpen;
+      e.target.classList.toggle("active", coverOpen);
+    });
+
+    document.getElementById("btn-spring-view").addEventListener("click", () => {
+      coverOpen = true;
+      document.getElementById("btn-cover").classList.add("active");
+      camera.position.set(0.16, 0.12, 0.28);
+      controls.target.set(0, 0.015, 0.16);
+    });
+
+    document.getElementById("btn-cover-only").addEventListener("click", (e) => {
+      coverOnly = !coverOnly;
+      stage1.receiverGroup.visible = !coverOnly;
+      stage1.rearTrunnionGroup.visible = !coverOnly;
+      stage1.recoilSpring.group.visible = !coverOnly;
+      if (coverOnly) coverOpen = false;
+      e.target.classList.toggle("active", coverOnly);
+    });
+
+    document.getElementById("btn-rear").addEventListener("click", () => {
+      camera.position.set(0.11, 0.08, 0.36);
+      controls.target.set(0, 0.012, 0.23);
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const target = coverOpen ? 1.0 : 0.0;
+      openProgress = THREE.MathUtils.lerp(openProgress, target, 0.09);
+
+      // 物理联动：
+      // 前 28% 行程：手指按下尾部方形按钮（按钮向前缩进 6.2mm，螺旋弹簧真实压缩！）
+      // 后 72% 行程：按钮退入方孔解锁后，机匣盖绕前端转轴向上掀开
+      const buttonPress = Math.sin(Math.min(1, openProgress / 0.35) * Math.PI * 0.5) * (openProgress < 0.7 ? 1.0 : (1.0 - (openProgress - 0.7) / 0.3) * 0.35);
+      const pressMm = buttonPress * 6.2;
+      stage1.recoilSpring.latchGroup.position.z = stage1.recoilSpring.latchRestZ - mm(pressMm);
+      stage1.recoilSpring.springMesh.scale.z = (stage1.recoilSpring.springBaseLenMm - pressMm) / stage1.recoilSpring.springBaseLenMm;
+
+      const lidLift = smoothstep(0.22, 1.0, openProgress);
+      stage1.dustCoverPivot.rotation.x = -0.66 * lidLift;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
